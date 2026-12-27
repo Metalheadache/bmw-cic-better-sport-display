@@ -1,0 +1,12 @@
+.DS_Store
+__pycache__/
+*.pyc
+/build/
+/dist/
+/.local/
+*.log
+*.so
+*.o
+*.zip
+*.p7b
+*.pk8
