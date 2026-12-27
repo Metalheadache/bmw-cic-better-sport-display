@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.ttf binary
+*.bin binary
+*.png binary
+*.jpg binary
+*.inc linguist-generated=true
+app/vendor/** linguist-vendored=true
+app/live/n57/** linguist-vendored=true
