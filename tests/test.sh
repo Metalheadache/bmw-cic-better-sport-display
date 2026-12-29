@@ -15,3 +15,4 @@ check identity
 check bosch app/live/bosch.c
 check decoder app/live/*.c app/src/telemetry.c
 check recovery app/live/*.c app/src/telemetry.c
+check road app/live/*.c app/src/telemetry.c

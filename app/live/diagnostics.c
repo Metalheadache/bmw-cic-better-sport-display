@@ -73,5 +73,5 @@ void sport_log_read(LogState *state, const char *channel, const char *source,
     if (!sport_log_due(state,key,!ok)) return;
     cfw_log("Sport Display: %s %s target=%02X request=%X result=%s rc=%d nrc=%02X bytes=%u",
             channel,source,r->target,r->request,ok ? "ok" : sport_failure(r->rc,r->nrc),
-            r->rc,r->nrc,r->size);
+            r->rc,r->nrc,(r->rc==0 || r->rc==1) ? r->size : 0u);
 }

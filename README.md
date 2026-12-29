@@ -18,13 +18,13 @@ You need **CIC HIGH at 1280 × 480**, `REMOTE_HMI=aktiv` and a FAT32 USB stick. 
 
 ### First install or upgrading from older CFW
 
-1. Download **`Sport-Display-0.2.2-rc.2-with-CFW-0.12.0.zip`**. Check that `copie_scr.sh`, `CFW/` and `plugins/` are at the USB root.
+1. Download **`Sport-Display-0.2.2-rc.3-with-CFW-0.12.0.zip`**. Check that `copie_scr.sh`, `CFW/` and `plugins/` are at the USB root.
 2. Once iDrive has started, insert the stick into the glovebox USB port. The [CFW installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.0/docs/user/install.md) installs the framework and app together. Wait for it to finish and for the CIC to restart.
 
 ### Already running CFW 0.12.0
 
-1. Download **`Sport-Display-0.2.2-rc.2-app.zip`**. The stick should contain `plugins/sport-display/plugin.ini`.
-2. Insert the stick and open **Settings → CFW → Install and manage apps → + Sport Display**. For an update, select **Sport Display → Update to 0.2.2-rc.2**.
+1. Download **`Sport-Display-0.2.2-rc.3-app.zip`**. The stick should contain `plugins/sport-display/plugin.ini`.
+2. Insert the stick and open **Settings → CFW → Install and manage apps → + Sport Display**. For an update, select **Sport Display → Update to 0.2.2-rc.3**.
 
 After either installation, open **Vehicle Information → Sport Display**. [Missing readings?](docs/diagnostics.md)
 

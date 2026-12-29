@@ -3,18 +3,19 @@
 #include "provider.h"
 #include "supplement.h"
 #include "bosch.h"
+#include "road.h"
 #include "n57/diag.h"
 #include <stdio.h>
 #include <string.h>
 #include "engine.h"
 
-int n57_place_speed(const unsigned char *, unsigned, double *);
-static const Signal gauges[] = {RPM, CLT, OIL, VOLT, FUEL};
-static const char *const labels[] = {"rpm","coolant","oil","voltage","fuel"};
-static const unsigned period[] = {45, 800, 800, 1400, 4000};
-enum { NUM = sizeof gauges / sizeof gauges[0], ENGINE = 3, ABSENT = -1, AUX = -2 };
+static const Signal gauges[] = {RPM, CLT, OIL, VOLT, FUEL, SPEED};
+static const char *const labels[] = {"rpm","coolant","oil","voltage","fuel","speed"};
+static const unsigned period[] = {45, 800, 800, 1400, 4000, 200};
+enum { NUM = sizeof gauges / sizeof gauges[0], ENGINE = 3, ROAD = NUM-1, ABSENT = -1, AUX = -2 };
 typedef struct {
     unsigned generation, probe, failures, next, tries, slow;
+    unsigned silence, scan, scanned, confirming;
     int ready, check_route, n20_profile, read[NUM];
     unsigned option[NUM], misses[NUM], switched[N57_PROFILE_READS];
     uint32_t due[NUM], probe_due;
@@ -24,7 +25,8 @@ typedef struct {
 } Session;
 
 typedef struct {
-    unsigned generation;
+    unsigned generation, road_epoch;
+    int want_speed;
     uint32_t delay;
     Snapshot result;
     int clear;
@@ -34,7 +36,8 @@ static Session session;
 static Job job;
 static Snapshot samples;
 static int visible, busy;
-static unsigned generation;
+static unsigned generation, road_epoch;
+static RoadMode road_mode;
 static uint32_t resume_at;
 
 static int reached(uint32_t now, uint32_t due) {
@@ -47,7 +50,10 @@ static void discover(Session *s, uint32_t when) {
     s->check_route = 1;
     s->probe_due = when;
     s->probe = s->tries = s->failures = 0;
+    s->scan = s->scanned = s->confirming = s->silence = 0;
     s->bosch = BOSCH_NONE;
+    s->read[ROAD] = ABSENT;
+    s->option[ROAD] = s->misses[ROAD] = 0;
     memset(s->switched,0,sizeof s->switched);
     for (unsigned i=0; i<ENGINE; ++i) {
         s->read[i] = ABSENT;
@@ -67,6 +73,10 @@ static int bind_engine(Session *s, const EngineDef *e, const CfwCarReply *reply)
     for (unsigned i=0; i<ENGINE; ++i) s->due[i] = cfw_time_ms();
     s->n20_profile = !strcmp(e->name,"MEVD174K") || !strcmp(e->name,"MEVD1724");
     s->bosch = bosch_n20(e->name,e->address,reply);
+    if (s->bosch == BOSCH_MEVD174K) {
+        s->read[ROAD] = AUX;
+        s->due[ROAD] = cfw_time_ms();
+    }
     if (s->reconnect.seen) {
         /* Make a recovered match and the first readings visible in the log. */
         s->id[s->probe].seen = 0;
@@ -76,8 +86,49 @@ static int bind_engine(Session *s, const EngineDef *e, const CfwCarReply *reply)
     return 1;
 }
 
+static const uint8_t kwp[] = {0x1a,0x80}, uds[] = {0x22,0xf1,0x50};
+static void backoff(Session *s) {
+    s->scan = s->confirming = s->probe = s->silence = 0;
+    s->check_route = 1;
+    s->probe_due = cfw_time_ms() + (1500u << s->tries);
+    if (s->tries < 3) ++s->tries;
+}
+
+/* One bounded round of functional identification after silence on both
+   addresses and protocols. Stock CFW owns the tester. A response on that
+   same route can guide a fresh physical query, never authorize decoding
+   from a partial/truncated CfwCarIdent. No other ECU is polled for data. */
+static void functional(Session *s) {
+    static CfwCarIdent replies[CFW_CAR_IDENT_MAX];
+    int k = s->scan==1;
+    CfwCarStep step = {k ? kwp : uds, k ? 2u : 3u};
+    int n = cfw_car_identify_all(k ? 0xef : 0xdf,&step,replies,CFW_CAR_IDENT_MAX,450,100);
+    unsigned target = 0;
+    if (n>0 && (unsigned)n<=CFW_CAR_IDENT_MAX) {
+        for (int i=0; i<n; ++i) {
+            const CfwCarIdent *r = replies+i;
+            if (r->source!=0x12 && r->source!=0x13) continue;
+            if (r->size>sizeof r->bytes) continue;
+            if (k ? (r->size<14 || memcmp(r->bytes,"\x5a\x80",2)) :
+                    (r->size!=6 || memcmp(r->bytes,"\x62\xf1\x50",3))) continue;
+            if (!target || r->source==0x12) target = r->source;
+        }
+    }
+    cfw_log("Sport Display: discovery %s responders=%d engine=%02X result=%s",
+            k ? "KWP" : "UDS",n,target,n<0 ? "service-error" :
+            target ? "confirm-directly" : "no-engine-reply");
+    if (target) {
+        s->scan = 0;
+        s->confirming = 1;
+        s->probe = (target==0x12 ? 0u : 2u) + (k ? 0u : 1u);
+        s->probe_due = cfw_time_ms()+50;
+    } else if (n>=0 && k) {
+        s->scan = 2;
+        s->probe_due = cfw_time_ms()+100;
+    } else backoff(s);
+}
+
 static void identify(Session *s, Job *j) {
-    static const uint8_t kwp[] = {0x1a,0x80}, uds[] = {0x22,0xf1,0x50};
     unsigned target = s->probe < 2 ? 0x12 : 0x13;
     unsigned k = !(s->probe & 1);
     CfwCarStep step = {k ? kwp : uds, k ? 2u : 3u};
@@ -103,26 +154,32 @@ static void identify(Session *s, Job *j) {
     }
     if (sport_log_due(&s->id[s->probe],key,!s->ready))
         cfw_log("Sport Display: ID target=%02X %s result=%s rc=%d nrc=%02X bytes=%u index=%04X variant=%04X profile=%s matched=%04X",
-                target,k ? "KWP" : "UDS",result,rc,reply.nrc,reply.size,revision,variant,
+                target,k ? "KWP" : "UDS",result,rc,reply.nrc,(rc==0 || rc==1) ? reply.size : 0u,revision,variant,
                 e ? e->name : "-",e ? e->diag : 0u);
     uint32_t now = cfw_time_ms();
     if (s->ready) {
         /* Prefer UDS only on first discovery, never disturb a working meter. */
         if (!k && s->probe == 1 && !s->tries)
-            for (unsigned i=ENGINE; i<NUM; ++i)
+            for (unsigned i=ENGINE; i<ROAD; ++i)
                 if (!s->misses[i] && !s->readings[i][0].seen) s->option[i] = 1;
         return;
     }
     if (rc == -1 && reply.nrc != CFW_CAR_MOST) j->delay = 3000;
+    if (s->confirming) {
+        cfw_log("Sport Display: discovery direct confirmation failed result=%s",result);
+        backoff(s);
+        return;
+    }
+    if (rc==2) s->silence |= 1u << s->probe;
     /* Allow the first UDS probe before the cluster, even after a slow
        KWP timeout. Do not postpone any cluster reads on later sweeps. */
     if (s->probe == 0 && !s->tries && !s->reconnect.seen)
-        for (unsigned i=ENGINE; i<NUM; ++i) s->due[i] = now+100;
+        for (unsigned i=ENGINE; i<ROAD; ++i) s->due[i] = now+100;
     if (++s->probe == 4) {
-        s->probe = 0;
-        s->check_route = 1;
-        s->probe_due = now + (1500u << s->tries);
-        if (s->tries < 3) ++s->tries;
+        if (s->silence==15 && !s->scanned) {
+            s->scanned = s->scan = 1;
+            s->probe_due = now+100;
+        } else backoff(s);
     } else s->probe_due = now + 100;
 }
 
@@ -187,6 +244,28 @@ static void read_channel(Session *s, Job *j, unsigned i) {
     int ok, retry = 0;
     double value;
     const char *source;
+    if (i==ROAD) {
+        /* Optional speed failures cannot count against the engine or meters.
+           Stop cycling after one failed pass, then retry at low frequency. */
+        static const char *const methods[]={"OBD","IVKMH","IVKMH-block"};
+        ok = road_read(option,&value,&report);
+        sport_log_read(&s->readings[i][option],labels[i],methods[option],&report,ok);
+        uint32_t now = cfw_time_ms();
+        if (ok) {
+            publish(&j->result,SPEED,value,now);
+            s->misses[i] = 0;
+            s->due[i] = now+period[i];
+        } else if (report.rc<0) {
+            s->due[i] = now+3000;
+        } else {
+            s->option[i] = (option+1)%ROAD_METHODS;
+            if (++s->misses[i] >= ROAD_METHODS) {
+                s->misses[i] = 0;
+                s->due[i] = now+30000;
+            } else s->due[i] = now+120;
+        }
+        return;
+    }
     if (s->read[i] == AUX) {
         source = "supplement";
         ok = sport_aux(gauges[i],option,&value,&report);
@@ -246,7 +325,7 @@ static void collect(void *arg) {
         memset(s,0,sizeof *s);
         s->generation = j->generation;
         discover(s,now);
-        for (unsigned i=ENGINE; i<NUM; ++i) {
+        for (unsigned i=ENGINE; i<ROAD; ++i) {
             s->read[i] = AUX;
             s->due[i] = now+150;
         }
@@ -255,7 +334,8 @@ static void collect(void *arg) {
         if (s->check_route) {
             s->check_route = 0;
             if (!sport_route(&s->route)) j->delay = 3000;
-        } else identify(s,j);
+        } else if (s->scan) functional(s);
+        else identify(s,j);
         return;
     }
     j->delay = !s->ready && s->probe_due-now < 1000 ? s->probe_due-now : 1000;
@@ -263,7 +343,7 @@ static void collect(void *arg) {
         unsigned i;
         if (n == (s->slow ? NUM-1 : 0)) i=0;
         else i=1+(s->next+n-(s->slow ? 0 : 1))%(NUM-1);
-        if (s->read[i] == ABSENT) continue;
+        if (s->read[i] == ABSENT || (i==ROAD && !j->want_speed)) continue;
         if (!reached(now,s->due[i])) {
             if (s->due[i]-now < j->delay) j->delay = s->due[i]-now;
             continue;
@@ -283,6 +363,10 @@ static void complete(void *arg) {
     if (!visible || j->generation != generation) return;
     for (unsigned i=0; i<NUM; ++i) {
         Signal id = gauges[i];
+        if (i==ROAD) {
+            if (road_mode!=ROAD_QUERY || j->road_epoch!=road_epoch) continue;
+            if (j->clear) samples.item[SPEED]=(Sample){0};
+        }
         if ((j->clear && i < ENGINE) || j->result.item[id].valid) samples.item[id] = j->result.item[id];
     }
     resume_at = cfw_time_ms()+j->delay;
@@ -290,6 +374,8 @@ static void complete(void *arg) {
 
 void live_visible(int on) {
     visible = on;
+    road_mode = ROAD_INVALID;
+    ++road_epoch;
     ++generation;
     resume_at = cfw_time_ms();
     memset(&samples,0,sizeof samples);
@@ -297,15 +383,17 @@ void live_visible(int on) {
 
 void live_data(uint32_t id, const uint8_t *b, unsigned n) {
     if (!visible || !b || n < 2 || n > 128) return;
-    double value;
-    /* A binary 48..57 km/h ends in an ASCII digit. A numeric Parcel
-       takes precedence over the UTF-16 fallback in that case. */
-    if (id == 231 && n == 6 && b[0] == 0 && b[1] == 4) {
-        unsigned v = 0;
-        for (unsigned i=2; i<n; ++i) v = v*256u+b[i];
-        if (v <= 400) publish(&samples,SPEED,v,cfw_time_ms());
-    } else if (id == 231 && !n57_place_speed(b,n,&value)) {
-        publish(&samples,SPEED,value,cfw_time_ms());
+    if (id==231) {
+        double kmh;
+        RoadMode mode = road_event(b,n,&kmh);
+        if (mode!=road_mode) {
+            ++road_epoch;
+            road_mode=mode;
+            samples.item[SPEED]=(Sample){0};
+            if (mode==ROAD_QUERY) resume_at=cfw_time_ms();
+        }
+        if (mode==ROAD_PARKED || mode==ROAD_LEGACY)
+            publish(&samples,SPEED,kmh,cfw_time_ms());
     }
     if (id == 236 && (n == 4 || n == 6)) {
         unsigned km = 0;
@@ -327,12 +415,18 @@ int live_pending(void) {
 void live_poll(void) {
     uint32_t now = cfw_time_ms();
     if (visible && !busy && reached(now,resume_at)) {
-        job = (Job){.generation=generation};
+        job = (Job){.generation=generation,.road_epoch=road_epoch,.want_speed=road_mode==ROAD_QUERY};
         busy = 1;
         if (cfw_job(collect,complete,&job)) busy = 0;
     }
 }
 
 void live_snapshot(Snapshot *out) {
-    poll_snapshot((Provider){NULL,snapshot},cfw_time_ms(),out);
+    uint32_t now = cfw_time_ms();
+    poll_snapshot((Provider){NULL,snapshot},now,out);
+    /* Tagged stationary events arrive at about 1 Hz. Only that specific
+       zero may span a full event interval. Moving values still expire at 750 ms. */
+    Sample parked = samples.item[SPEED];
+    if (visible && road_mode==ROAD_PARKED && parked.valid && now-parked.timestamp<=1500)
+        out->item[SPEED]=parked;
 }

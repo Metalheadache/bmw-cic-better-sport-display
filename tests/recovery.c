@@ -90,9 +90,9 @@ static int answer(unsigned target,const CfwCarStep *s,unsigned n,CfwCarReply *r)
 }
 static void run(unsigned ms) {
     for(unsigned i=0;i<ms;i+=20){
-        unsigned before=calls+route_calls;
+        unsigned before=calls+route_calls+discovery_calls;
         live_poll();finish();
-        assert(calls+route_calls-before<=1);
+        assert(calls+route_calls+discovery_calls-before<=1);
         now+=20;
     }
     live_snapshot(&snap);
@@ -100,7 +100,7 @@ static void run(unsigned ms) {
 static void reset(int scenario) {
     mode=scenario;
     live_visible(1);
-    used=primary=alternate=dynamic=oil_direct=calls=route_calls=id_calls=aux_calls=0;
+    used=primary=alternate=dynamic=oil_direct=calls=route_calls=id_calls=aux_calls=discovery_calls=0;
     messages[0]=0;
 }
 static void expect(Signal signal,double value) {
@@ -119,7 +119,7 @@ int main(void) {
     now=0xffffff00u;
     reset(SILENT);run(6000);missing();meters();
     assert(strstr(messages,"probe-tester=FA responder=40") && strstr(messages,"result=timeout"));
-    assert(id_calls==12 && route_calls==3 && aux_calls>=5);
+    assert(id_calls==12 && route_calls==3 && discovery_calls==2 && aux_calls>=5);
     reset(UNKNOWN);run(6000);missing();meters();
     assert(strstr(messages,"result=unmatched") && strstr(messages,"variant=AF33"));
     assert(!primary && !alternate);

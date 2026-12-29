@@ -8,7 +8,16 @@ static int reject_job;
 static void *arg;
 static unsigned now, calls, pending, slots[256];
 static int car, fault, route_error;
-static unsigned route_calls, id_calls, aux_calls;
+static unsigned route_calls, id_calls, aux_calls, discovery_calls;
+static int (*group_fixture)(unsigned, CfwCarIdent *);
+int cfw_car_identify_all(unsigned target,const CfwCarStep *step,CfwCarIdent *out,
+                         unsigned max,uint32_t response_ms,uint32_t idle_ms){
+    assert(pending && max==CFW_CAR_IDENT_MAX && response_ms<=500 && idle_ms<=150);
+    assert((target==0xef && step->size==2 && !memcmp(step->bytes,"\x1a\x80",2)) ||
+           (target==0xdf && step->size==3 && !memcmp(step->bytes,"\x22\xf1\x50",3)));
+    ++discovery_calls;
+    return group_fixture ? group_fixture(target,out) : 0;
+}
 int cfw_car_ready(CfwCarReply *r){
     assert(pending);
     ++route_calls;

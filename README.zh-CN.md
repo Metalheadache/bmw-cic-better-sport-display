@@ -18,13 +18,13 @@
 
 ### 首次安装，或从旧版 CFW 升级
 
-1. 下载 **`Sport-Display-0.2.2-rc.2-with-CFW-0.12.0.zip`**。解压后，U 盘根目录应能直接看到 `copie_scr.sh`、`CFW/` 和 `plugins/`。
+1. 下载 **`Sport-Display-0.2.2-rc.3-with-CFW-0.12.0.zip`**。解压后，U 盘根目录应能直接看到 `copie_scr.sh`、`CFW/` 和 `plugins/`。
 2. 等 iDrive 启动后，将 U 盘插入手套箱内的 USB 接口。[CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.0/docs/user/install.md) 会一并安装框架和应用。等待安装完成、主机重启即可。
 
 ### 已安装 CFW 0.12.0
 
-1. 下载 **`Sport-Display-0.2.2-rc.2-app.zip`**。解压后，确认 U 盘中存在 `plugins/sport-display/plugin.ini`。
-2. 插入 U 盘，进入 **设置 → CFW → Install and manage apps → + Sport Display**。如需更新，选择 **Sport Display → Update to 0.2.2-rc.2**。
+1. 下载 **`Sport-Display-0.2.2-rc.3-app.zip`**。解压后，确认 U 盘中存在 `plugins/sport-display/plugin.ini`。
+2. 插入 U 盘，进入 **设置 → CFW → Install and manage apps → + Sport Display**。如需更新，选择 **Sport Display → Update to 0.2.2-rc.3**。
 
 两种方式安装完成后，都可以直接从 **车辆信息 → Sport Display** 打开应用。[读数缺失怎么办？](docs/diagnostics.md#简体中文)
 

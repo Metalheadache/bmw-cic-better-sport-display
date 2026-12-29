@@ -37,6 +37,14 @@ For a native display test, set `LVGL_LIB` to a host build of CFW's LVGL 8 librar
 - `app/live/bosch.c` provides alternate RPM, coolant and oil requests for positively identified N20 controllers. The normal profile runs first. Each alternate uses a separate worker job and a successful method stays selected for that channel. The app never selects a decoder by chassis code.
 - `app/live/diagnostics.c` reports connection, identification and read outcomes through CFW logging. See [missing readings](diagnostics.md) for the log export procedure.
 
+## E84 diagnostic behavior in RC3
+
+The [E84 report](https://github.com/josemalm32/cic-xdrive/issues/1) shows a model ID followed by a four-byte speed word. `app/live/road.c` recognizes the tagged binary event before the imported text decoder. Parked zero can span 1.5 seconds. A nonzero tagged event clears that zero immediately. The [reported moving values](https://github.com/josemalm32/cic-xdrive/issues/1#issuecomment-8143597683) do not establish a reliable scale. Existing six-byte values and UTF-16 inputs keep their own paths.
+
+For an identified Bosch MEVD174K, the worker requests a speed value independently. It tries [Sport Data’s 22 F4 0D](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/core/telemetry.c#L656), then [MEVD174K IVKMH 5AB1](https://github.com/emdzej/ediabasx-docs-sgbd/blob/b644de8fbfbb4b207f57794e3c7894dc1dc58627/docs/sgbd/mevd174k.md#L14781) directly and via a single-value KWP block. The latter measurement is an unsigned word in 1/128 km/h. Vehicle support for each method needs confirmation. Samples expire after 750 ms. A successful method is reused after 200 ms. Three failed reads trigger a 30-second pause. No extra requests run while receiving tagged zero.
+
+If both protocols time out on both engine addresses, one bounded round of KWP and, if necessary, UDS group identification can prompt an immediate individual retry. A group reply alone never activates a decoder. Stock [CFW 0.12.0](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.0/include/cicfw/app.h#L89-L122) keeps control of tester selection. The extra discovery cannot move a connection from FA to F7 or F2.
+
 ## Updating Live Monitor
 
 Profiles ship inside this app. A stock CFW update changes the shared service independently of those profiles. The app does not download code or change profiles at runtime.
