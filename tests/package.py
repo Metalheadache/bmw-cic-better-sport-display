@@ -1,17 +1,33 @@
 """Test official pkg.sh file operations in an empty temporary directory."""
 from pathlib import Path
+import argparse
 import configparser
 import json
+import re
 import subprocess
 import tempfile
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from build import DIST, ID, PREFIX, STOCK, digest, files, APP, require
+from build import DIST, ID, PREFIX, SDK, STOCK, digest, files, APP, require
 
 WORKER = "60275995adf344da8d60be5895858f1d72b9f4ae35b5a5da7f33835a5bb1a3eb"
 
 
-def main(stock):
+def verified_version(app):
+    proof = json.loads(app[PREFIX + "receipt.json"])
+    require(proof["id"] == ID and proof["sdk_sha256"] == SDK, "Wrong SDK or ID")
+    require(set(proof["files"]) == {"plugin.ini", "app.so"}, "Incomplete SDK receipt")
+    for name, sha in proof["files"].items():
+        require(sha == digest(app[PREFIX + name]), "Wrong SDK receipt")
+    cfg = configparser.ConfigParser()
+    cfg.read_string(app[PREFIX + "plugin.ini"].decode())
+    ver = cfg["plugin"]["version"]
+    require(cfg["plugin"]["id"] == ID and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ver),
+            "Invalid app ID or version")
+    return ver
+
+
+def main(stock, previous=None):
     require(digest(stock.read_bytes()) == STOCK, "Incorrect CFW archive")
     cfg = configparser.ConfigParser()
     cfg.read(APP / "plugin.ini")
@@ -22,21 +38,14 @@ def main(stock):
     framework = files(stock)
     require(bundle == {**framework, **app}, "Installer or payload changed")
     require(digest(framework["CFW/pkg.sh"]) == WORKER, "Incorrect worker")
-    proof = json.loads(app[PREFIX + "receipt.json"])
-    for name, sha in proof["files"].items():
-        require(sha == digest(app[PREFIX + name]), "Wrong SDK receipt")
     require(app[PREFIX + "plugin.ini"] == (APP / "plugin.ini").read_bytes(), "Wrong manifest")
+    require(verified_version(app) == ver, "Wrong version")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         disk = root / "disk"
         disk.mkdir()
         worker = disk / "pkg.sh"
         worker.write_bytes(framework["CFW/pkg.sh"])
-        usb = root / "usb" / PREFIX
-        usb.mkdir(parents=True)
-        for entry, data in app.items():
-            require(entry.startswith(PREFIX) and entry == PREFIX + Path(entry).name, entry)
-            (usb / Path(entry).name).write_bytes(data)
 
         def run(*args):
             subprocess.run(["/bin/sh", worker, *args], cwd=root, check=True)
@@ -45,14 +54,28 @@ def main(stock):
             print(status)
 
         folder = disk / "apps" / ID
-        def install():
-            run("install", usb, ID, ver)
-            require((folder / "active").read_text().strip() == ver, "Wrong active version")
-            copied = {PREFIX + f.name: f.read_bytes() for f in (folder / ver).iterdir()}
-            require(copied == app, "Installed files differ")
+
+        def install(payload=app, version=ver):
+            usb = root / "usb" / version / PREFIX
+            usb.mkdir(parents=True, exist_ok=True)
+            for entry, data in payload.items():
+                require(entry.startswith(PREFIX) and entry == PREFIX + Path(entry).name, entry)
+                (usb / Path(entry).name).write_bytes(data)
+            run("install", usb, ID, version)
+            require((folder / "active").read_text().strip() == version, "Wrong active version")
+            copied = {PREFIX + f.name: f.read_bytes() for f in (folder / version).iterdir()}
+            require(copied == payload, "Installed files differ")
             require(not (disk / "removed" / ID).exists(), "Still marked removed")
 
+        if previous:
+            prior = files(previous)
+            old = verified_version(prior)
+            require(old != ver, "Previous app must have a different version")
+            install(prior, old)
         install()
+        if previous:
+            require(not (folder / old).exists(), "Upgrade left previous folder behind")
+            print(f"Verified upgrade from {old} to {ver}")
         run("remove", ID)
         require(not folder.exists() and (disk / "removed" / ID).exists(), "Remove failed")
         install()
@@ -64,4 +87,8 @@ def main(stock):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stock", type=Path, help="Original CFW 0.12.0 USB ZIP")
+    parser.add_argument("previous", type=Path, nargs="?", help="Earlier app-only ZIP to upgrade")
+    args = parser.parse_args()
+    main(args.stock, args.previous)

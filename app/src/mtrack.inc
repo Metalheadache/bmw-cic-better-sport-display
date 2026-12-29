@@ -126,7 +126,7 @@ static void mtrack(void) {
     Q(mb_clt)->stroke = m.heat[1] == HOT ? "#ff1f35" : m.heat[1] == COLD ? "#2f7bff" : "#ffffff";
     dash(Q(mb_fuel), 100 * C(val(FUEL, 0) / 63), 300);
     Q(mb_fuel)->stroke = m.low ? "#ffc400" : "#ffffff";
-    static const char *states[] = {"NO DATA", "COLD", "WARM UP", "READY", "HOT"};
+    static const char *const states[] = {"NO DATA", "COLD", "WARM UP", "READY", "HOT", "OIL --"};
     Q(state)->textContent = states[m.state];
     Q(chip)->fill = m.state == HOT ? "#c8102e" : "#1c4fd0";
     op(Q(chip), m.state == HOT ? (m.still ? 1 : .75 + .25 * sin(m.t * 7)) : m.state == COLD);

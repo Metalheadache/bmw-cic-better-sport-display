@@ -27,8 +27,18 @@ def main(source):
     files = {name: read("include/" + name) for name in ("n57/diag.h", "n57/core.h")}
     files["profile.c"] = read("src/profile.c")
     files["profiles/ef.inc"] = read("profiles/ef.inc")
-    files["engine.h"] = CREDIT + extract("engine.h", "typedef struct", " if(best || !kwp)").replace(
-        "../profiles/", "profiles/") + " return best; /* Exact indices only. */\n}\n"
+    engine = extract("engine.h", "typedef struct", "static void engine_ident_profile")
+    marker = " if(best || !kwp)return best;"
+    if engine.count(marker) != 1:
+        raise ValueError("Review the KWP revision guard before updating the engine lookup")
+    engine = engine.replace(marker, marker + "\n if(diag==0xffffu)return NULL; /* No fallback for an unset index. */")
+    files["engine.h"] = CREDIT + engine.replace("../profiles/", "profiles/") + """/* Classify the result returned by engine_lookup for this reply. */
+static inline int engine_used_fallback(const EngineDef *e,const N57Response *r)
+{
+ return e && e->kwp && r->size>=14 && r->bytes[0]==0x5a && r->bytes[1]==0x80 &&
+        e->diag<r->bytes[10]*256u+r->bytes[11];
+}
+"""
     header = CREDIT + '#include "n57/diag.h"\n'
     files["definitions.c"] = header + extract("core.c", "const N57Definition n57_definition", "\n};") + "\n};\n"
     files["jobs.c"] = header + "#include <string.h>\n" + extract(

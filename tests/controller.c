@@ -75,6 +75,80 @@ static void readouts(void){
     memset(screen,0,sizeof screen);
     puts("Verified missing RPM, 1-5 digits, gear loss and recovery on three faces.");
 }
+extern const char *port_label(void);
+extern int port_hot_lamp(void);
+extern void port_blank_label(void);
+static int read_samples(void *context,uint32_t timestamp,Snapshot *out){
+    *out=*(Snapshot *)context;
+    return 1;
+}
+static void check_label(Snapshot *raw,uint32_t ms,double intro,int reset,const char *label){
+    Snapshot s;
+    assert(poll_snapshot((Provider){raw,read_samples},ms,&s));
+    assert(frame_snapshot(&s,.02,intro,0,reset,1));
+    assert(!strcmp(port_label(),label));
+}
+/* A missing oil reading cannot establish readiness. Check the labels both
+   during the readout hold and after the last engine sample expires. */
+static void status_regression(void){
+    const int faces[]={1,6};
+    for(unsigned f=0;f<sizeof faces/sizeof faces[0];f++){
+        int face=faces[f];
+        const char *hot=face==1?"OVERHEAT":"HOT";
+        Snapshot raw={0};
+        assert(begin_display(face,"live"));
+        publish(&raw,FUEL,50,0);
+        publish(&raw,SPEED,60,0);
+        check_label(&raw,0,.54,1,face==1?"SELF TEST":"NO DATA");
+        check_label(&raw,20,.55,0,"NO DATA");
+        publish(&raw,RPM,0,40);
+        check_label(&raw,40,1,0,"OIL --");
+        /* Blanking just this label must clear visible ink inside its slot. */
+        memcpy(expected,pixels(),sizeof expected);
+        port_blank_label();
+        const uint32_t *p=pixels();
+        int top=face==1?120:340,ink=0;
+        for(int i=0;i<WIDTH*HEIGHT;i++)if(expected[i]!=p[i]){
+            assert(i%WIDTH>=550 && i%WIDTH<730 && i/WIDTH>=top && i/WIDTH<top+55);
+            ++ink;
+        }
+        assert(ink>100);
+        check_label(&raw,541,1,0,"NO DATA");
+        publish(&raw,CLT,90,561);
+        check_label(&raw,561,1,1,"OIL --");
+        publish(&raw,CLT,112,581);
+        check_label(&raw,581,1,0,hot);
+        publish(&raw,OIL,80,601);
+        check_label(&raw,601,1,0,hot);
+        check_label(&raw,3602,1,0,"NO DATA");
+        publish(&raw,OIL,90,3622);
+        check_label(&raw,3622,1,0,"READY");
+        publish(&raw,RPM,2500,6600);
+        check_label(&raw,6623,1,0,"OIL --");
+        check_label(&raw,7101,1,0,"NO DATA");
+        for(int mask=0;mask<8;mask++){
+            Snapshot s={0};
+            if(mask&1)publish(&s,OIL,89,0);
+            if(mask&2)publish(&s,CLT,90,0);
+            if(mask&4)publish(&s,RPM,3500,0);
+            check_label(&s,0,1,1,mask&1?"READY":mask?"OIL --":"NO DATA");
+        }
+        const int temps[]={49,50,74,75,124,125};
+        const char *labels[]={"COLD","WARM UP","WARM UP","READY","READY",hot};
+        for(unsigned i=0;i<sizeof temps/sizeof temps[0];i++){
+            Snapshot s={0};
+            publish(&s,OIL,temps[i],0);
+            check_label(&s,0,1,1,labels[i]);
+        }
+        end_display();
+    }
+    Snapshot s={0};
+    publish(&s,CLT,112,0);
+    assert(begin_display(2,"live"));
+    assert(frame_snapshot(&s,.02,1,0,1,1) && port_hot_lamp());
+    end_display();
+    puts("Verified Race and M Track status, signal expiry, recovery and Segment's hot lamp.");
+}
 /* Repaint the same scene with the path renderer after each fast frame.
    Include polarity changes, overlapping gear glyphs and fractional edges. */
 extern void port_repaint(void);
@@ -104,6 +178,7 @@ static void cache_regression(void){
     puts("800 Race and Segment frames matched the full path renderer.");
 }
 int main(void){
+    status_regression();
     cache_regression();
     readouts();
     static lv_disp_draw_buf_t b;static lv_disp_drv_t d;

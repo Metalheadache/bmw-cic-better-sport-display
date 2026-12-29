@@ -1,6 +1,6 @@
 /* The design clock advances by the supplied delta, even on catch-up steps. */
 #pragma STDC FP_CONTRACT OFF
-enum { NONE, COLD, WARM, READY, HOT };
+enum { NONE, COLD, WARM, READY, HOT, OIL_MISSING };
 typedef struct {
     double start, from, target, alpha, span;
     int init;
@@ -49,6 +49,17 @@ static int blink(double hz) { return m.still || fmod(m.t * hz, 1) < .5; }
 static double ago(int j) { return m.change[j] < 0 ? 9 : m.t - m.change[j]; }
 static int heat(double x, int max) {
     return isnan(x) ? NONE : x >= max ? HOT : x < 50 ? COLD : x < 75 ? WARM : READY;
+}
+static int engine_state(const Sample *a, int oil, int coolant) {
+    /* The first valid sample can arrive between the 350 ms readout updates.
+       Keep the normal temperature cadence once the readouts are populated. */
+    if ((!coolant || !oil) && a[CLT].valid) coolant = heat(a[CLT].value, 112);
+    if (!oil && a[OIL].valid) oil = heat(a[OIL].value, 125);
+    if (oil == HOT || coolant == HOT) return HOT;
+    if (!oil) return (coolant || a[RPM].valid) ? OIL_MISSING : NONE;
+    if (oil == COLD || coolant == COLD) return COLD;
+    if (oil == WARM || coolant == WARM) return WARM;
+    return READY;
 }
 static double val(int i, double alt) { return isnan(m.n[i]) ? alt : m.n[i]; }
 static const char *previous(int i) { return *m.prior[i] ? m.prior[i] : m.text[i]; }
@@ -206,11 +217,7 @@ static void tick(const Snapshot *raw, double dt, double in, double out, int rese
         m.read = m.t;
     }
     int oh = m.heat[0] = heat(m.n[0], 125), ch = m.heat[1] = heat(m.n[1], 112);
-    m.state = !oh                        ? NONE
-              : oh == HOT || ch == HOT   ? HOT
-              : oh == COLD || ch == COLD ? COLD
-              : oh == WARM || ch == WARM ? WARM
-                                         : READY;
+    m.state = engine_state(a, oh, ch);
     m.low = val(FUEL, 10) < 10;
     m.limit = oh == COLD ? 5600 : oh == WARM ? 7000 : 8000;
     double shift = m.limit == 8000 ? 8120 : m.limit;

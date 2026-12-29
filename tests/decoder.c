@@ -43,6 +43,8 @@ static int answer(unsigned target,const CfwCarStep *s,unsigned n,CfwCarReply *re
                 reply->bytes[a->offset+(a->little?b:a->width-1-b)]=raw>>(8*b);
             if(reply->size<a->offset+a->width)reply->size=a->offset+a->width;
         }
+        if(reply->size && !strcmp(p.name,"MEVD1724") && !memcmp(reply->bytes,"\x62\x40\0",3))
+            reply->size=31; /* complete Bosch UDS measurement block */
         if(reply->size)return 0;
     }
     return 2;
@@ -120,8 +122,9 @@ int main(void){
     run(70);expect(RPM,3100);expect(CLT,87);
     car=3;
     for(fault=0;fault<=4;fault++){
-        live_visible(1);before=calls;run(300);
-        assert(calls-before<=12 && !snap.item[RPM].valid && !snap.item[OIL].valid);
+        live_visible(1);before=calls;id_calls=aux_calls=0;run(300);
+        assert(id_calls<=12 && aux_calls<=7 && calls-before==id_calls+aux_calls);
+        assert(!snap.item[RPM].valid && !snap.item[OIL].valid);
     }
     puts("MSS60, MEVD172, cancellation, expiry, wrap, failures and retry passed");
 }

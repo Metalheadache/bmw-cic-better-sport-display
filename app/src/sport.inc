@@ -124,7 +124,7 @@ static void race(void) {
         }
     }
     Q(speed)->textContent = m.speed;
-    static const char *const states[] = {"NO DATA", "COLD", "WARM UP", "READY", "OVERHEAT"};
+    static const char *const states[] = {"NO DATA", "COLD", "WARM UP", "READY", "OVERHEAT", "OIL --"};
     Q(state)->textContent = in < .55 ? "SELF TEST" : states[m.state];
     EACH(rl) {
         double a = 480 * (1 - E(P(in, .35 + i * .1, .65 + i * .1)) + E(P(out, .15 + i * .1, .55 + i * .1)));

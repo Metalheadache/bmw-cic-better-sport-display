@@ -6,7 +6,7 @@ Required Notice: Copyright (c) 2026 josemalm32 (https://github.com/josemalm32)
 
 Thanks to José for CIC Plugin Framework 0.12.0 and Live Monitor 0.9.1. This app adapts the latter’s engine identification, profiles and decoding. It uses the unmodified CFW runtime.
 
-The supplementary readings in app/live/supplement.c adapt BMW CIC Sport Data. Copyright (c) 2026 BMW CIC Sport Data Contributors. LicenseRef-MITNC-NC-1.0 applies to this material and covered derivatives, including the combined binary. Its noncommercial and excluded-party terms apply. See Sport-Data.txt for the complete notice.
+The supplementary readings in app/live/supplement.c and app/live/bosch.c and the N20 reply checks in app/live/provider.c adapt BMW CIC Sport Data. Copyright (c) 2026 BMW CIC Sport Data Contributors. LicenseRef-MITNC-NC-1.0 applies to this material and covered derivatives, including the combined binary. Its noncommercial and excluded-party terms apply. See Sport-Data.txt for the complete notice.
 
 Rendering uses a modified PlutoVG 1.3.3 by Samuel Ugochukwu and stb_truetype by Sean Barrett. Portions of this software are copyright © 1996–2014 The FreeType Project (www.freetype.org). All rights reserved. FreeType-derived rasterization and stroking are adapted for this port. LVGL is provided by CFW.
 

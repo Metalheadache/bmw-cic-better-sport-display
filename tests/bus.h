@@ -7,7 +7,17 @@ static void *queued_arg;
 static int reject_job;
 static void *arg;
 static unsigned now, calls, pending, slots[256];
-static int car, fault;
+static int car, fault, route_error;
+static unsigned route_calls, id_calls, aux_calls;
+int cfw_car_ready(CfwCarReply *r){
+    assert(pending);
+    ++route_calls;
+    const char *note="secret; FA reply=40; private";
+    r->size=(unsigned)strlen(note);
+    memcpy(r->bytes,note,r->size);
+    r->nrc=route_error;
+    return route_error ? -1 : 0;
+}
 static int (*fixture)(unsigned,const CfwCarStep *,unsigned,CfwCarReply *);
 uint32_t cfw_time_ms(void){return now;}
 int cfw_job(CfwJobFn a,CfwJobFn b,void *c){
@@ -33,6 +43,8 @@ static void finish(void){
 int cfw_car_query(unsigned target,const CfwCarStep *s,unsigned n,uint32_t age,uint32_t timeout,CfwCarReply *r){
     assert(pending && n>=1 && n<=3 && !age && timeout<=500);
     ++calls;
+    if(s[0].bytes[0]==0x1a || (s[0].size==3 && !memcmp(s[0].bytes,"\x22\xf1\x50",3))) ++id_calls;
+    if(target==0x60 || target==0x63 || (s[0].size==3 && !memcmp(s[0].bytes,"\x22\xf4\x42",3))) ++aux_calls;
     if(fault==1)return 2;
     if(fault==2){r->size=513;return 0;}
     if(fault==3){r->size=2;r->bytes[0]=0x7f;return 0;}

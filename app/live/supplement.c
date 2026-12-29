@@ -15,7 +15,7 @@ typedef struct {
     unsigned offset, min, max, divisor;
 } Meter;
 
-int sport_aux(Signal signal, unsigned option, double *value) {
+int sport_aux(Signal signal, unsigned option, double *value, ReadReport *report) {
     static const Meter volts[] = {
         {0x60,{0x21,0x21},2,4,4,1000}, {0x12,{0x22,0xf4,0x42},3,5,5,1000},
         {0x63,{0x22,0x17,0x0c},3,5,5,1000}
@@ -30,7 +30,7 @@ int sport_aux(Signal signal, unsigned option, double *value) {
         static const uint8_t define[] = {0x2c,0xf0,2,1,2,0x58,2,1};
         static const uint8_t read[] = {0x21,0xf0};
         const CfwCarStep steps[] = {{clear,3},{define,8},{read,2}};
-        if (cfw_car_query(0x12,steps,3,0,300,&r) || r.size != 4 ||
+        if (sport_query(0x12,steps,3,300,&r,report) || r.size != 4 ||
             memcmp(r.bytes,"\x61\xf0",2)) return 0;
         *value = (r.bytes[2]*256u+r.bytes[3])/10.0 - 273.2;
         return *value >= -40 && *value <= 150;
@@ -39,7 +39,7 @@ int sport_aux(Signal signal, unsigned option, double *value) {
     const Meter *m = (signal == VOLT ? volts : litres) + option;
     unsigned size = m->request[0] == 0x21 ? 2 : 3;
     const CfwCarStep step = {m->request,size};
-    if (cfw_car_query(m->ecu,&step,1,0,250,&r) || r.size < m->min || r.size > m->max ||
+    if (sport_query(m->ecu,&step,1,250,&r,report) || r.size < m->min || r.size > m->max ||
         r.bytes[0] != m->request[0]+0x40 || memcmp(r.bytes+1,m->request+1,size-1)) return 0;
     *value = (r.bytes[m->offset]*256u+r.bytes[m->offset+1])/(double)m->divisor;
     return signal == VOLT ? *value >= 9 && *value <= 16.5 : *value <= 100;

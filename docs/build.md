@@ -20,7 +20,7 @@ python3 tests/package.py "$STOCK"
 (cd dist && shasum -a 256 -c SHA256SUMS)
 ```
 
-Omit `--cfw-usb` for just the app. The build runs the SDK's check, build and package steps in an isolated staging folder, then verifies each file against the staged input or receipt. The combined ZIP appends the same app to the stock archive. The package test exercises the pinned CFW package manager inside a temporary folder. It never invokes the USB bootstrap.
+Omit `--cfw-usb` for just the app. The build runs the SDK's check, build and package steps in an isolated staging folder, then verifies each file against the staged input or receipt. The combined ZIP appends the same app to the stock archive. The package test exercises the pinned CFW package manager inside a temporary folder. It never invokes the USB bootstrap. To check an actual upgrade, append the previous app-only ZIP path to the package test command.
 
 For a native display test, set `LVGL_LIB` to a host build of CFW's LVGL 8 library and run `sh tests/ui.sh` with Clang. The test compares every presented image against the renderer, including controller events, an unresponsive ECU and a lost view. The test also compares 800 Race and Segment frames against a full repaint, including gear shifts, colour inversions and fades. The supplied test data is synthetic. The desktop LVGL library must match the machine running the test.
 
@@ -33,6 +33,9 @@ For a native display test, set `LVGL_LIB` to a host build of CFW's LVGL 8 librar
 - `app/assets` holds fonts and the M Track scanline cache. Run `python3 tools/assets.py > docs/assets.csv` after changing these files.
 - `app/live/provider.c` schedules one diagnostic job at a time. Only the worker queries CFW. Each visible tick snapshots time-limited readings. When the worker is free it draws the next image first, then runs a due diagnostic. While a query is pending the app thread prepares the next image. Only the app thread publishes to LVGL. A visibility change discards pending results from the previous view. The app never requests a VIN or writes a drive log.
 - `app/live/supplement.c` contains the optional voltage, fuel and exact-match MSS60 coolant readings. The displayed scale and lights remain visual presets, with no per-car shift-limit calibration.
+- Fuel and voltage have independent retry timers during engine discovery. KWP prefers an exact match. Only a known variant with one unambiguous profile at the nearest lower index on the same ECU can use a compatible match. Wildcards and UDS stay exact.
+- `app/live/bosch.c` provides alternate RPM, coolant and oil requests for positively identified N20 controllers. The normal profile runs first. Each alternate uses a separate worker job and a successful method stays selected for that channel. The app never selects a decoder by chassis code.
+- `app/live/diagnostics.c` reports connection, identification and read outcomes through CFW logging. See [missing readings](diagnostics.md) for the log export procedure.
 
 ## Updating Live Monitor
 

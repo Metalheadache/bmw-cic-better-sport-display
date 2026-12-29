@@ -9,6 +9,13 @@ trap 'rm -rf "$tmp"' EXIT
 cp app/src/render.c "$tmp/render.c"
 cat >> "$tmp/render.c" <<'HOOK'
 int port_layout(void){return layout;}
+const char *port_label(void){return Q(state)->textContent;}
+int port_hot_lamp(void){return Q(b_hot)->opacity==1;}
+void port_blank_label(void){
+    Style initial={"#000","start",1,1,16};
+    Q(state)->textContent="";
+    paint_retained(color(background),initial);
+}
 void port_repaint(void){
     plutovg_color_t bg=color(background);
     plutovg_surface_clear(screen,&bg);
