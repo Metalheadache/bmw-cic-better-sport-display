@@ -8,9 +8,9 @@ import subprocess
 import tempfile
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from build import DIST, ID, PREFIX, SDK, STOCK, digest, files, APP, require
+from build import DIST, ID, PREFIX, SDK, STOCK, digest, files, APP, require, CFW_VERSION, check_version
 
-WORKER = "60275995adf344da8d60be5895858f1d72b9f4ae35b5a5da7f33835a5bb1a3eb"
+WORKER = "309ed2e1f2e480078547e61fef1480d2c09be84103c71ec318918ff8cfd0da32"
 
 
 def verified_version(app):
@@ -32,9 +32,10 @@ def main(stock, previous=None):
     cfg = configparser.ConfigParser()
     cfg.read(APP / "plugin.ini")
     ver = cfg["plugin"]["version"]
+    check_version(ver)
     base = "Sport-Display-" + ver
     app = files(DIST / (base + "-app.zip"))
-    bundle = files(DIST / (base + "-with-CFW-0.12.0.zip"))
+    bundle = files(DIST / (base + f"-with-CFW-{CFW_VERSION}.zip"))
     framework = files(stock)
     require(bundle == {**framework, **app}, "Installer or payload changed")
     require(digest(framework["CFW/pkg.sh"]) == WORKER, "Incorrect worker")
@@ -75,7 +76,7 @@ def main(stock, previous=None):
         install()
         if previous:
             require(not (folder / old).exists(), "Upgrade left previous folder behind")
-            print(f"Verified upgrade from {old} to {ver}")
+            print(f"Verified package worker update from {old} to {ver}")
         run("remove", ID)
         require(not folder.exists() and (disk / "removed" / ID).exists(), "Remove failed")
         install()
@@ -88,7 +89,7 @@ def main(stock, previous=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stock", type=Path, help="Original CFW 0.12.0 USB ZIP")
+    parser.add_argument("stock", type=Path, help=f"Original CFW {CFW_VERSION} USB ZIP")
     parser.add_argument("previous", type=Path, nargs="?", help="Earlier app-only ZIP to upgrade")
     args = parser.parse_args()
     main(args.stock, args.previous)

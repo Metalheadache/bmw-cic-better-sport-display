@@ -14,19 +14,22 @@
 
 ## U 盘安装
 
-适用于 **1280 × 480 的 CIC HIGH**。请确认已启用 `REMOTE_HMI=aktiv`，并准备一个 FAT32 格式的 U 盘。在 **Releases** 中按下方情况选择**一个**安装包，将压缩包内的文件直接解压到 U 盘根目录。
+适用于 **1280 × 480 的 CIC HIGH**，请确认已启用 `REMOTE_HMI=aktiv`。从 Releases 中选**一个**安装包，解压到空白 FAT32 U 盘根目录。等 iDrive 启动后，将 U 盘插入手套箱内的 USB 接口。
 
-### 首次安装，或从旧版 CFW 升级
+| 当前情况 | 安装包 |
+|---|---|
+| 首次安装或更新应用及 CFW | `Sport-Display-0.2.3-with-CFW-0.12.4.zip` |
+| 已安装 CFW 0.12.4，只需安装或更新应用 | `Sport-Display-0.2.3-app.zip` |
 
-1. 下载 **`Sport-Display-0.2.2-rc.3-with-CFW-0.12.0.zip`**。解压后，U 盘根目录应能直接看到 `copie_scr.sh`、`CFW/` 和 `plugins/`。
-2. 等 iDrive 启动后，将 U 盘插入手套箱内的 USB 接口。[CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.0/docs/user/install.md) 会一并安装框架和应用。等待安装完成、主机重启即可。
+**整合包** · [CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/docs/user/install.md) 会自动启动。请等待安装结束，如主机重启，等重启完成。首次安装或从 RC1（`0.2.2`）升级时，应用会自动安装或更新。
 
-### 已安装 CFW 0.12.0
+**从 RC2 或 RC3 升级** · CFW 会跳过版本号为 `0.2.2-rc.2` 或 `0.2.2-rc.3` 的应用。请保留同一只 U 盘，按下方步骤在菜单中手动更新一次，无需卸载旧版。
 
-1. 下载 **`Sport-Display-0.2.2-rc.3-app.zip`**。解压后，确认 U 盘中存在 `plugins/sport-display/plugin.ini`。
-2. 插入 U 盘，进入 **设置 → CFW → Install and manage apps → + Sport Display**。如需更新，选择 **Sport Display → Update to 0.2.2-rc.3**。
+**独立应用包或一次性手动更新** · 进入 **设置 → CFW → Install and manage apps**。首次安装选择 **+ Sport Display**，升级选择 **Sport Display → Update to 0.2.3**。如提示重启，请按提示操作。
 
-两种方式安装完成后，都可以直接从 **车辆信息 → Sport Display** 打开应用。[读数缺失怎么办？](docs/diagnostics.md#简体中文)
+使用整合包后，可查看 U 盘中的 `CFWINSTALL.TXT`。若 `APP_KEPT sport-display` 后显示的仍是旧版本，请按上方菜单步骤更新应用。
+
+安装后从 **车辆信息 → Sport Display** 打开应用。[读数缺失怎么办？](docs/diagnostics.md#简体中文)
 
 ## 车型适配
 
@@ -41,7 +44,7 @@ CFW 的 Live Monitor 提供 **85 份配置**，涵盖 77 个主控和 8 个副�
 
 ## 刷新表现
 
-每款主题在原版 CFW 环境下模拟行驶一小时，只统计画面实际发生变化的帧。
+每款主题在原版 CFW 0.12.4 环境下模拟行驶一小时，只统计画面实际发生变化的帧。
 
 | 主题 | 平均帧率（FPS） |
 |---|---:|

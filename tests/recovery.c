@@ -151,6 +151,19 @@ int main(void) {
     reset(WRONG_SUPPLIER);run(4500);missing();meters();assert(!alternate);
     reset(FAILED);run(10000);missing();meters();
     assert(alternate && calls<110 && strstr(messages,"restarting identification"));
+    route_note="secret; FA reply=40; F2 reply=12";
+    reset(KWP);run(4000);
+    assert(strstr(messages,"probe-tester=F2 responder=12") && !strstr(messages,"responder=40"));
+    const char *notes[]={"secret; FA open=-1 net=-1","secret; FA open=-1 net=1; F2 open=-2 net=0",
+                         "private; F2 open=-3 net=1","secret; FA open=-1 net=-","private net=10"};
+    const char *hints[]={"unknown","off","on","unreported","unreported"};
+    for (unsigned i=0; i<sizeof notes/sizeof notes[0]; ++i) {
+        route_note=notes[i];
+        reset(OFFLINE);route_error=CFW_CAR_OPEN+1;run(2900);
+        char want[64];snprintf(want,sizeof want,"reason=81 network=%s",hints[i]);
+        assert(!calls && strstr(messages,want));
+    }
+    route_note="secret; FA reply=40; private";
     reset(OFFLINE);route_error=CFW_CAR_OPEN+2;run(2900);
     assert(!calls && strstr(messages,"connection=open-failed"));
     route_error=0;run(200);

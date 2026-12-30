@@ -7,6 +7,8 @@ import subprocess
 import configparser
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "tools"))
+from build import CFW_VERSION
 cfg = configparser.ConfigParser()
 cfg.read(root / "app/plugin.ini")
 version = cfg["plugin"]["version"]
@@ -40,7 +42,9 @@ for name in ["README.md", "README.zh-CN.md", "docs/performance.md"]:
             line = f"| {r['theme']} | ≈{round(fps, 1):.2f} |"
         assert line in text.splitlines(), (name, line)
     if name.startswith("README"):
+        assert all(s in text for s in ("0.2.2-rc.2", "0.2.2-rc.3", f"Update to {version}",
+                                       "CFWINSTALL.TXT", "APP_KEPT sport-display"))
         assert text.count("](docs/images/") == 6
         assert f"Sport-Display-{version}-app.zip" in text
-        assert f"Sport-Display-{version}-with-CFW-0.12.0.zip" in text
+        assert f"Sport-Display-{version}-with-CFW-{CFW_VERSION}.zip" in text
 print("Documentation, version labels, images, assets and performance rows passed")

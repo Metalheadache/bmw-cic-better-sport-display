@@ -6,6 +6,8 @@ static uint32_t timeline,last;
 static int active,first,started,selected,requested,closing,restart;
 static const unsigned char themes[]={0,1,2,3,5,6};
 static uint32_t fading;
+/* Index of the last face while a replacement fades in. No second scene in RAM. */
+static int previous_face=-1;
 static int on_key(const CicFwKeyEventV1 *event){
     if(!event||!event->pressed||!active)return 0;
     if(event->key==CICFW_KEY_BACK){
@@ -36,21 +38,42 @@ static void on_visibility(int on){
     active=on;
     live_visible(on);
     if(on){
-        closing=0;requested=selected;
+        closing=0;requested=selected;previous_face=-1;
         first=1;timeline=last=0;
     }
+}
+/* Only called with the renderer idle. Drop the previous frame before
+   releasing its pixels. A failed replacement gets one attempt to restore
+   the old face, without resetting the live vehicle session. */
+static int load_face(int index){
+    work.ready=0;
+    if(started)end_display();
+    started=begin_display(themes[index],"live");
+    if(!started)return 0;
+    selected=requested=index;
+    timeline=last=0;first=1;
+    return 1;
+}
+static int restore_face(void){
+    int old=previous_face;
+    previous_face=-1;
+    if(closing || old<0)return 0;
+    cfw_log("Sport Display: theme load failed, restoring face %d",old);
+    return load_face(old);
 }
 static void on_tick(uint32_t elapsed){
     if(!active)return;
     if(!first)timeline+=elapsed;
     /* Even on a missed render, keep the original fade clock running. */
+    if(work.busy)recover_queued_draw(&work);
     if(work.busy)return;
     if(restart || ((closing || requested!=selected)&&timeline-fading>=1600u)){
         if(closing){cfw_exit();return;}
-        work.ready=0;restart=0;started=0;end_display();
-        selected=requested;
-        if(!begin_display(themes[selected],"live")){cfw_exit();return;}
-        started=1;timeline=last=0;first=1;
+        previous_face=requested!=selected ? selected : -1;
+        restart=0;
+        if(!load_face(requested) && !restore_face()){cfw_exit();return;}
+    }else if(!first && work.ready && work.failed){
+        if(!restore_face()){cfw_exit();return;}
     }
     if(first){
         work.ready=0;
@@ -64,7 +87,8 @@ static void on_tick(uint32_t elapsed){
     live_snapshot(&s);
     uint32_t delta=timeline-last;
     if(delta>10000){cfw_exit();return;}
-    schedule_frame(&work,&s,delta/1000.,in,out,first,!live_pending());
+    if(timeline>=1900u)previous_face=-1;
+    schedule_frame(&work,&s,delta/1000.,in,out,first,!live_pending(),previous_face>=0);
     /* The CFW queue is serial. Queue a due read after drawing, allowing
        the image to be presented before the diagnostic completes. */
     live_poll();

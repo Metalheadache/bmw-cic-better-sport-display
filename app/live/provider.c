@@ -26,7 +26,8 @@ typedef struct {
 
 typedef struct {
     unsigned generation, road_epoch;
-    int want_speed;
+    RoadMode road_mode;
+    int matched_n47;
     uint32_t delay;
     Snapshot result;
     int clear;
@@ -38,6 +39,9 @@ static Snapshot samples;
 static int visible, busy;
 static unsigned generation, road_epoch;
 static RoadMode road_mode;
+static unsigned hmi_seen;
+static int n47;
+static Sample tagged_speed;
 static uint32_t resume_at;
 
 static int reached(uint32_t now, uint32_t due) {
@@ -73,9 +77,15 @@ static int bind_engine(Session *s, const EngineDef *e, const CfwCarReply *reply)
     for (unsigned i=0; i<ENGINE; ++i) s->due[i] = cfw_time_ms();
     s->n20_profile = !strcmp(e->name,"MEVD174K") || !strcmp(e->name,"MEVD1724");
     s->bosch = bosch_n20(e->name,e->address,reply);
+    /* The speed slot records the number of eligible methods. UDS N47
+       may use only the generic 22 F4 0D request. Give the CIC time to
+       supply its own speed before looking for a missing event. */
     if (s->bosch == BOSCH_MEVD174K) {
-        s->read[ROAD] = AUX;
+        s->read[ROAD] = ROAD_METHODS;
         s->due[ROAD] = cfw_time_ms();
+    } else if (e->address==0x12 && !e->kwp && e->diesel && !strcmp(e->family,"N47")) {
+        s->read[ROAD] = ROAD_OBD_ONLY;
+        s->due[ROAD] = cfw_time_ms()+1500;
     }
     if (s->reconnect.seen) {
         /* Make a recovered match and the first readings visible in the log. */
@@ -158,6 +168,7 @@ static void identify(Session *s, Job *j) {
                 e ? e->name : "-",e ? e->diag : 0u);
     uint32_t now = cfw_time_ms();
     if (s->ready) {
+        j->matched_n47 = s->read[ROAD]==ROAD_OBD_ONLY;
         /* Prefer UDS only on first discovery, never disturb a working meter. */
         if (!k && s->probe == 1 && !s->tries)
             for (unsigned i=ENGINE; i<ROAD; ++i)
@@ -248,6 +259,7 @@ static void read_channel(Session *s, Job *j, unsigned i) {
         /* Optional speed failures cannot count against the engine or meters.
            Stop cycling after one failed pass, then retry at low frequency. */
         static const char *const methods[]={"OBD","IVKMH","IVKMH-block"};
+        unsigned count = (unsigned)s->read[ROAD];
         ok = road_read(option,&value,&report);
         sport_log_read(&s->readings[i][option],labels[i],methods[option],&report,ok);
         uint32_t now = cfw_time_ms();
@@ -258,8 +270,8 @@ static void read_channel(Session *s, Job *j, unsigned i) {
         } else if (report.rc<0) {
             s->due[i] = now+3000;
         } else {
-            s->option[i] = (option+1)%ROAD_METHODS;
-            if (++s->misses[i] >= ROAD_METHODS) {
+            s->option[i] = (option+1)%count;
+            if (++s->misses[i] >= count) {
                 s->misses[i] = 0;
                 s->due[i] = now+30000;
             } else s->due[i] = now+120;
@@ -270,7 +282,10 @@ static void read_channel(Session *s, Job *j, unsigned i) {
         source = "supplement";
         ok = sport_aux(gauges[i],option,&value,&report);
         if (ok) publish(&j->result,gauges[i],value,cfw_time_ms());
-        else if (i >= ENGINE && report.rc >= 0) s->option[i] = (option+1)%3;
+        /* CFW_CAR_MOST concerns one request. A missing service or lost
+           connection gives no evidence against this particular source. */
+        else if (i>=ENGINE && (report.rc>=0 || (report.rc==-1 && report.nrc==CFW_CAR_MOST)))
+            s->option[i] = (option+1)%3;
     } else if (option) {
         source = "direct";
         BoschDiag d;
@@ -343,7 +358,12 @@ static void collect(void *arg) {
         unsigned i;
         if (n == (s->slow ? NUM-1 : 0)) i=0;
         else i=1+(s->next+n-(s->slow ? 0 : 1))%(NUM-1);
-        if (s->read[i] == ABSENT || (i==ROAD && !j->want_speed)) continue;
+        if (s->read[i]==ABSENT) continue;
+        if (i==ROAD && j->road_mode!=ROAD_QUERY) {
+            /* Only N47 may fall back on silence. E84 needs a moving cue. */
+            RoadMode cue = s->read[ROAD]==ROAD_OBD_ONLY ? ROAD_INVALID : ROAD_TAGGED;
+            if (j->road_mode!=cue) continue;
+        }
         if (!reached(now,s->due[i])) {
             if (s->due[i]-now < j->delay) j->delay = s->due[i]-now;
             continue;
@@ -361,10 +381,12 @@ static void complete(void *arg) {
     Job *j = arg;
     busy = 0;
     if (!visible || j->generation != generation) return;
+    if (j->matched_n47) n47=1;
+    if (j->clear) n47=0;
     for (unsigned i=0; i<NUM; ++i) {
         Signal id = gauges[i];
         if (i==ROAD) {
-            if (road_mode!=ROAD_QUERY || j->road_epoch!=road_epoch) continue;
+            if (j->road_epoch!=road_epoch || road_mode==ROAD_LEGACY || road_mode==ROAD_PARKED) continue;
             if (j->clear) samples.item[SPEED]=(Sample){0};
         }
         if ((j->clear && i < ENGINE) || j->result.item[id].valid) samples.item[id] = j->result.item[id];
@@ -375,6 +397,9 @@ static void complete(void *arg) {
 void live_visible(int on) {
     visible = on;
     road_mode = ROAD_INVALID;
+    hmi_seen = 0;
+    n47=0;
+    tagged_speed=(Sample){0};
     ++road_epoch;
     ++generation;
     resume_at = cfw_time_ms();
@@ -386,19 +411,29 @@ void live_data(uint32_t id, const uint8_t *b, unsigned n) {
     if (id==231) {
         double kmh;
         RoadMode mode = road_event(b,n,&kmh);
+        if (!(hmi_seen&1u)) {
+            static const char *const types[]={"unsupported","legacy","parked","query","tagged"};
+            cfw_log("Sport Display: speed event bytes=%u mode=%s",n,types[mode]);
+            hmi_seen|=1u;
+        }
         if (mode!=road_mode) {
             ++road_epoch;
             road_mode=mode;
             samples.item[SPEED]=(Sample){0};
-            if (mode==ROAD_QUERY) resume_at=cfw_time_ms();
+            if (mode==ROAD_QUERY || mode==ROAD_TAGGED) resume_at=cfw_time_ms();
         }
+        if (mode==ROAD_TAGGED) tagged_speed=(Sample){kmh,cfw_time_ms(),1};
         if (mode==ROAD_PARKED || mode==ROAD_LEGACY)
             publish(&samples,SPEED,kmh,cfw_time_ms());
     }
-    if (id == 236 && (n == 4 || n == 6)) {
-        unsigned km = 0;
-        for (unsigned i=2; i<n; ++i) km = km*256u + b[i];
-        if (km <= 3000) publish(&samples,RANGE,km,cfw_time_ms());
+    if (id==236) {
+        unsigned km;
+        int ok=range_event(b,n,&km);
+        if (!(hmi_seen&2u)) {
+            cfw_log("Sport Display: range event bytes=%u result=%s",n,ok ? "ok" : "unsupported");
+            hmi_seen|=2u;
+        }
+        if (ok) publish(&samples,RANGE,km,cfw_time_ms());
     }
 }
 
@@ -415,7 +450,18 @@ int live_pending(void) {
 void live_poll(void) {
     uint32_t now = cfw_time_ms();
     if (visible && !busy && reached(now,resume_at)) {
-        job = (Job){.generation=generation,.road_epoch=road_epoch,.want_speed=road_mode==ROAD_QUERY};
+        /* Some CIC builds send an event only once. Let the N47 fallback
+           take over after expiry. A newer HMI event supersedes the job. */
+        if ((road_mode==ROAD_LEGACY || road_mode==ROAD_PARKED) &&
+            now-samples.item[SPEED].timestamp > (road_mode==ROAD_PARKED ? 1500u : 750u)) {
+            road_mode=ROAD_INVALID;
+            ++road_epoch;
+        }
+        if (n47 && road_mode==ROAD_TAGGED && now-tagged_speed.timestamp>1500u) {
+            road_mode=ROAD_INVALID;
+            ++road_epoch;
+        }
+        job = (Job){.generation=generation,.road_epoch=road_epoch,.road_mode=road_mode};
         busy = 1;
         if (cfw_job(collect,complete,&job)) busy = 0;
     }
@@ -424,8 +470,10 @@ void live_poll(void) {
 void live_snapshot(Snapshot *out) {
     uint32_t now = cfw_time_ms();
     poll_snapshot((Provider){NULL,snapshot},now,out);
-    /* Tagged stationary events arrive at about 1 Hz. Only that specific
-       zero may span a full event interval. Moving values still expire at 750 ms. */
+    /* Allow a complete 1 Hz interval for tagged HMI packets. Never extend
+       the 750 ms freshness limit for ECU speed or other moving signals. */
+    if (visible && n47 && road_mode==ROAD_TAGGED && now-tagged_speed.timestamp<=1500u)
+        out->item[SPEED]=tagged_speed;
     Sample parked = samples.item[SPEED];
     if (visible && road_mode==ROAD_PARKED && parked.valid && now-parked.timestamp<=1500)
         out->item[SPEED]=parked;

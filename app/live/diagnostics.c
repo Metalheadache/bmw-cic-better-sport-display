@@ -32,28 +32,49 @@ static int hex_pair(const uint8_t *p) {
     return v;
 }
 
-/* CFW 0.12 may include "; FA reply=12" in its non-terminated route note.
-   A responder alone does not establish an engine match. The actual ID
-   probes still run when the note is absent or the connection failed. */
+/* A ready reply may include a bounded, non-terminated route summary.
+   Only extract fixed tokens. Never log the raw text or select a transport
+   from the summary. An engine probe still needs a real ID match. */
+static int network_hint(const CfwCarReply *r) {
+    int hint = 0;
+    for (unsigned i=0; r->size<=sizeof r->bytes && i+6<=r->size; ++i) {
+        if (memcmp(r->bytes+i," net=",5)) continue;
+        const uint8_t *v=r->bytes+i+5;
+        unsigned n=r->size-i-5, width = *v=='-' ? 2 : 1;
+        if (n<width || (n>width && v[width]!=';')) continue;
+        if (width==2 && v[1]=='1') hint=1;
+        else if (*v=='0') hint=2;
+        else if (*v=='1') hint=3;
+    }
+    return hint;
+}
+
 int sport_route(LogState *state) {
     CfwCarReply r = {0};
     int rc = cfw_car_ready(&r);
     if (rc) {
-        if (sport_log_due(state,0x10000u+r.nrc,1))
-            cfw_log("Sport Display: connection=%s rc=%d reason=%02X",sport_failure(rc,r.nrc),rc,r.nrc);
+        static const char *const names[]={"unreported","unknown","off","on"};
+        unsigned hint = r.nrc>=CFW_CAR_OPEN ? network_hint(&r) : 0;
+        if (sport_log_due(state,0x10000u+(hint<<8)+r.nrc,1))
+            cfw_log("Sport Display: connection=%s rc=%d reason=%02X network=%s",
+                    sport_failure(rc,r.nrc),rc,r.nrc,names[hint]);
         return 0;
     }
+    int tester=-1, ecu=-1;
     for (unsigned i=0; r.size<=sizeof r.bytes && i+13<=r.size; ++i) {
         const uint8_t *b = r.bytes+i;
         if (memcmp(b,"; ",2) || memcmp(b+4," reply=",7)) continue;
-        int tester = hex_pair(b+2), ecu = hex_pair(b+11);
-        if (tester < 0 || ecu < 0) continue;
+        int t=hex_pair(b+2), e=hex_pair(b+11);
+        if (t<0 || e<0 || (i+13<r.size && b[13]!=';')) continue;
+        /* CFW 0.12.4 may find the engine after a body-only probe. */
+        if (tester<0 || e==0x12) { tester=t; ecu=e; }
+        if (e==0x12) break;
+    }
+    if (tester>=0) {
         if (sport_log_due(state,(unsigned)(tester*256+ecu),0))
             cfw_log("Sport Display: connection=open probe-tester=%02X responder=%02X",
                     (unsigned)tester,(unsigned)ecu);
-        return 1;
-    }
-    if (sport_log_due(state,0x20000u,0)) cfw_log("Sport Display: connection=open");
+    } else if (sport_log_due(state,0x20000u,0)) cfw_log("Sport Display: connection=open");
     return 1;
 }
 

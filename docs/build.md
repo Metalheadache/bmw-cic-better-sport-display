@@ -2,25 +2,37 @@
 
 Use Python 3.11+, a native C compiler and `sh4-linux-gnu-gcc`. The release build used GCC 14.2.0. The official isolated-app kit supplies the runtime headers and linker checks. No QNX SDK or BMW system image is needed.
 
-1. Download `CFW-sdk.zip` and, for the combined installer, `CFW-0.12.0-usb.zip` from [CFW 0.12.0](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.0). Check the hashes before extracting the SDK.
+1. Use the unchanged [0.12.0 SDK](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.0) (`CFW-sdk.zip`) with the original [0.12.4 runtime](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.4) (`CFW-0.12.4-usb.zip`). Check the hashes before extracting the SDK.
 2. Set `SDK` to the folder containing `cfw.py`. Leave the installer ZIP intact.
 3. From the project root run the checks and build.
 
 | Upstream file | SHA-256 |
 |---|---|
 | `CFW-sdk.zip` | `eb3dc0c25f38d21693ad9905e62dee4e35e32ba93a1fa0def0519c7474960a04` |
-| `CFW-0.12.0-usb.zip` | `6bcaf973744809f390464592e7c1c28bc77f1f85a4e4a2c85e1cc2ed1e202243` |
+| `CFW-0.12.4-usb.zip` | `566262d2c0383c64e41b773c3c4d91ecacb4df9d6e4c05180bd029b9c0c37c8b` |
 
 ```sh
 export SDK=/path/to/extracted/SDK
-export STOCK=/path/to/CFW-0.12.0-usb.zip
+export STOCK=/path/to/CFW-0.12.4-usb.zip
 sh tests/test.sh
 python3 tools/build.py --sdk "$SDK" --cfw-usb "$STOCK"
 python3 tests/package.py "$STOCK"
 (cd dist && shasum -a 256 -c SHA256SUMS)
 ```
 
-Omit `--cfw-usb` for just the app. The build runs the SDK's check, build and package steps in an isolated staging folder, then verifies each file against the staged input or receipt. The combined ZIP appends the same app to the stock archive. The package test exercises the pinned CFW package manager inside a temporary folder. It never invokes the USB bootstrap. To check an actual upgrade, append the previous app-only ZIP path to the package test command.
+Omit `--cfw-usb` for just the app. The build runs the SDK's check, build and package steps in an isolated staging folder, then verifies each file against the staged input or receipt. The combined ZIP appends the same app to the stock archive. The package test exercises the pinned CFW package manager inside a temporary folder. It never invokes the USB bootstrap. Append a previous app-only ZIP to test the package worker directly.
+
+## USB upgrades
+
+Keep the app ID stable. Use increasing numeric versions such as `0.2.3` and `0.2.4` in `app/plugin.ini`. A suffix containing letters prevents an automatic update in either direction. The [automatic installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/packaging/installer/copie_scr.plain.sh#L355-L414) checks both version strings. An installed RC2 or RC3 needs one update from the [CFW menu](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/docs/user/using-cfw.md). The combined stick already contains the menu package.
+
+Before release, pass the stock CFW Git checkout containing v0.12.4 and the previous app-only ZIPs to the host test.
+
+```sh
+python3 tests/usb.py /path/to/cic-plugin-framework "$STOCK" /path/to/earlier/*-app.zip
+```
+
+This runs the pinned upstream version check and app-update functions, compiles the stock menu scanner and verifies the resulting files in a temporary directory. It excludes flash and reboot operations. On a real combined install check `CFWINSTALL.TXT` for the app line before reusing the stick. `APP_KEPT` means the prior version remains active even when the framework changed.
 
 For a native display test, set `LVGL_LIB` to a host build of CFW's LVGL 8 library and run `sh tests/ui.sh` with Clang. The test compares every presented image against the renderer, including controller events, an unresponsive ECU and a lost view. The test also compares 800 Race and Segment frames against a full repaint, including gear shifts, colour inversions and fades. The supplied test data is synthetic. The desktop LVGL library must match the machine running the test.
 
@@ -37,13 +49,28 @@ For a native display test, set `LVGL_LIB` to a host build of CFW's LVGL 8 librar
 - `app/live/bosch.c` provides alternate RPM, coolant and oil requests for positively identified N20 controllers. The normal profile runs first. Each alternate uses a separate worker job and a successful method stays selected for that channel. The app never selects a decoder by chassis code.
 - `app/live/diagnostics.c` reports connection, identification and read outcomes through CFW logging. See [missing readings](diagnostics.md) for the log export procedure.
 
-## E84 diagnostic behavior in RC3
+## Theme switches
+
+The outgoing fade still runs for 1,600 ms and the incoming fade for 1,900 ms. During the incoming fade, a queued draw can be claimed by the app at the next tick if it has yet to start. The worker and app use `cfw_lock` only to claim ownership. After a takeover, the worker skips that draw and its completion retires the slot. The app draws inline until then. An in-progress worker draw always finishes on the worker.
+
+If a replacement fails to open or reports a draw error during its fade, the app attempts to reopen the previous face once. The renderer releases any parent canvases left by an interrupted nested draw. Only one face owns the rendering buffers at a time.
+
+## F11 N47 diagnostic behavior
+
+The [F11 report](https://github.com/Metalheadache/bmw-cic-better-sport-display/issues/3) describes working RPM and temperatures with the other four readings missing. Simulated responses reproduced this combination. Actual vehicle data is still needed to confirm the cause.
+
+- Voltage and fuel advance to the next existing measurement method on a [request-specific MOST error](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/include/cicfw/app.h#L101-L107). Losing the connection or service still triggers backoff.
+- For an exact UDS N47 match at address `12`, model 231 can supply a tagged big-endian speed as in [José’s decoder](https://github.com/josemalm32/cic-xdrive/blob/0a4e4a3f1e2c4fdfbec4321d73d36ad33f19215f/src/module.c#L109-L117). The app holds a valid tagged value for up to 1.5 seconds, enough to span a 1 Hz update. The [F11 packet report](https://github.com/josemalm32/cic-xdrive/issues/5#issuecomment-8106908670) covers a stationary 530d. A moving N47 still needs verification.
+- If that model is missing or expires, the N47 can request `22 F4 0D`. A new valid CIC speed takes precedence over a late reply. The N20-specific KWP requests remain restricted to MEVD174K.
+- Model 236 also accepts an exact tag followed by a 16- or 32-bit unsigned distance up to 2,000 km. This format is inferred from the CIC model envelope and [Sport Data’s range reads](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/a196d79e2231866cc4967f2f688041783137dd3f/src/plugin/sd_plugin_shim.c#L488-L535). The app requires a valid range message and never estimates range from fuel.
+
+## E84 diagnostic behavior
 
 The [E84 report](https://github.com/josemalm32/cic-xdrive/issues/1) shows a model ID followed by a four-byte speed word. `app/live/road.c` recognizes the tagged binary event before the imported text decoder. Parked zero can span 1.5 seconds. A nonzero tagged event clears that zero immediately. The [reported moving values](https://github.com/josemalm32/cic-xdrive/issues/1#issuecomment-8143597683) do not establish a reliable scale. Existing six-byte values and UTF-16 inputs keep their own paths.
 
 For an identified Bosch MEVD174K, the worker requests a speed value independently. It tries [Sport Data’s 22 F4 0D](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/core/telemetry.c#L656), then [MEVD174K IVKMH 5AB1](https://github.com/emdzej/ediabasx-docs-sgbd/blob/b644de8fbfbb4b207f57794e3c7894dc1dc58627/docs/sgbd/mevd174k.md#L14781) directly and via a single-value KWP block. The latter measurement is an unsigned word in 1/128 km/h. Vehicle support for each method needs confirmation. Samples expire after 750 ms. A successful method is reused after 200 ms. Three failed reads trigger a 30-second pause. No extra requests run while receiving tagged zero.
 
-If both protocols time out on both engine addresses, one bounded round of KWP and, if necessary, UDS group identification can prompt an immediate individual retry. A group reply alone never activates a decoder. Stock [CFW 0.12.0](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.0/include/cicfw/app.h#L89-L122) keeps control of tester selection. The extra discovery cannot move a connection from FA to F7 or F2.
+If both protocols time out on both engine addresses, one bounded round of KWP and, if necessary, UDS group identification can prompt an immediate individual retry. A group reply alone never activates a decoder. [CFW 0.12.4](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/src/diag/moip.c#L419-L497) selects the route and may use a second session for other controllers. Sport Display logs an engine probe when one is available. A later individual identification determines the profile. See [diagnostic transport options](transport.md).
 
 ## Updating Live Monitor
 
@@ -58,6 +85,8 @@ The original runtime and Live Monitor both carry PolyForm Noncommercial 1.0.0. R
 
 ## Release checks
 
-Run `python3 tests/docs.py` to check the two README files, local links, graphics inventory and performance figures. Set `SANITIZE=1` when running the native tests to enable AddressSanitizer. The decoder suite also enables UndefinedBehaviorSanitizer. The checks use synthetic ECU replies, including malformed replies and an unavailable car. The display test holds one diagnostic for four seconds, delays a render, and exercises a rejected job submission.
+Run `python3 tests/docs.py` to check the two README files, local links, graphics inventory and performance figures. Set `SANITIZE=1` when running the native tests to enable AddressSanitizer. The decoder suite also enables UndefinedBehaviorSanitizer. The checks use synthetic ECU replies, including malformed replies and an unavailable car. The display test holds one diagnostic for four seconds, delays worker dispatch and completion separately, and exercises a rejected job and a failed theme load. Run `sh tests/load.sh` to check cleanup after interrupted canvas and font loads.
 
-The optional `Sport-Display-0.2.2-traces.zip` contains the numeric lab traces and stripped comparison totals. Run `python3 tools/measure.py /path/to/traces` on the extracted directory to reproduce [the CSV](performance.csv). To package the original lab traces use `python3 tools/traces.py /path/to/raw-traces`. These tools audit the recorded rendering runs. Generating new instruction traces requires the separate emulator lab.
+Run `sh tests/dispatch.sh /path/to/cic-plugin-framework` with the stock 0.12.4 checkout to test worker handoff on two threads. Set `TSAN=1` for ThreadSanitizer. The test uses the stock host queue and lock, with numbered draws to detect dropped, repeated or reordered work.
+
+The optional `Sport-Display-0.2.3-traces.zip` contains the numeric lab traces and stripped comparison totals. Run `python3 tools/measure.py /path/to/traces` on the extracted directory to reproduce [the CSV](performance.csv). To package the original lab traces use `python3 tools/traces.py /path/to/raw-traces`. These tools audit the recorded rendering runs. Generating new instruction traces requires the separate emulator lab.

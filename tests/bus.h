@@ -18,10 +18,11 @@ int cfw_car_identify_all(unsigned target,const CfwCarStep *step,CfwCarIdent *out
     ++discovery_calls;
     return group_fixture ? group_fixture(target,out) : 0;
 }
+static const char *route_note="secret; FA reply=40; private";
 int cfw_car_ready(CfwCarReply *r){
     assert(pending);
     ++route_calls;
-    const char *note="secret; FA reply=40; private";
+    const char *note=route_note;
     r->size=(unsigned)strlen(note);
     memcpy(r->bytes,note,r->size);
     r->nrc=route_error;
@@ -37,14 +38,17 @@ int cfw_job(CfwJobFn a,CfwJobFn b,void *c){
     return 0;
 }
 int cfw_job_cancelled(void){return 0;}
-static void finish_one(void){
-    if(!job)return;
-    pending=1;job(arg);pending=0;
+static void deliver_one(void){
     CfwJobFn callback=done;
     void *data=arg;
     job=queued;done=queued_done;arg=queued_arg;
     queued=NULL;queued_done=NULL;queued_arg=NULL;
     callback(data);
+}
+static void finish_one(void){
+    if(!job)return;
+    pending=1;job(arg);pending=0;
+    deliver_one();
 }
 static void finish(void){
     while(job)finish_one();

@@ -20,6 +20,7 @@ const char* plutovg_version_string(void)
 static plutovg_state_t* plutovg_state_create(void)
 {
     plutovg_state_t* state = malloc(sizeof(plutovg_state_t));
+    if (!state) return NULL;
     state->paint = NULL;
     state->font_face = NULL;
     state->color = PLUTOVG_BLACK_COLOR;
@@ -86,10 +87,17 @@ static void plutovg_state_destroy(plutovg_state_t* state)
 plutovg_canvas_t* plutovg_canvas_create(plutovg_surface_t* surface)
 {
     plutovg_canvas_t* canvas = malloc(sizeof(plutovg_canvas_t));
+    if (!canvas) return NULL;
     plutovg_init_reference(canvas);
     canvas->surface = plutovg_surface_reference(surface);
     canvas->path = plutovg_path_create();
-    canvas->state = plutovg_state_create();
+    canvas->state = canvas->path ? plutovg_state_create() : NULL;
+    if (!canvas->state) {
+        plutovg_path_destroy(canvas->path);
+        plutovg_surface_destroy(canvas->surface);
+        free(canvas);
+        return NULL;
+    }
     canvas->dirty_left = canvas->dirty_right = NULL;
     canvas->freed_state = NULL;
     canvas->face_cache = NULL;
@@ -146,6 +154,7 @@ void plutovg_canvas_save(plutovg_canvas_t* canvas)
         new_state = plutovg_state_create();
     else
         canvas->freed_state = new_state->next;
+    if (!new_state) return;
     plutovg_state_copy(new_state, canvas->state);
     new_state->next = canvas->state;
     canvas->state = new_state;

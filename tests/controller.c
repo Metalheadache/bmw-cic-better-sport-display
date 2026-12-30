@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include "bus.h"
 static int closed, stall;
+extern int fail_font_once;
 extern int port_worker(void);
 extern int port_ready(void);
 extern int port_restart(void);
@@ -36,6 +37,16 @@ static void step(int n){
         if(port_worker())++prepared;
         if(port_ready())++local;
     }
+}
+
+/* Count the initial near-black samples using the final LVGL image, not
+   a scheduled job. M Track starts on a tinted background. */
+static int lit(void){
+    for(unsigned i=0;i<WIDTH*HEIGHT;i++){
+        uint32_t c=screen[i];
+        if(((c>>16)&255)>12 || ((c>>8)&255)>12 || (c&255)>12)return 1;
+    }
+    return 0;
 }
 
 static void send(unsigned key,unsigned steps){
@@ -187,6 +198,7 @@ int main(void){
     assert(lv_disp_drv_register(&d));api=cfw_app_query();assert(api&&!api->open(NULL,WIDTH,HEIGHT));
     api->visible(1);step(180);
     const int ids[]={0,1,2,3,5,6};
+    int dark[6]={0};
     for(int i=0;i<18;i++){
         assert(port_layout()==ids[i%6] && !closed);
         assert(checked>0 && prepared>0);
@@ -199,8 +211,47 @@ int main(void){
         }
         send(CICFW_KEY_CW,1);
         if(i%3==0){send(CICFW_KEY_CCW,2);send(CICFW_KEY_CW,2);}
-        step(210);
+        step(79);
+        assert(port_layout()==ids[i%6]);
+        step(1);
+        assert(!closed && port_layout()==ids[(i+1)%6] && (port_worker() || port_ready()));
+        /* Repeat every switch with the worker held at the exact handoff.
+           A normal fade starts showing pixels on the first or second tick. */
+        stall=i>=6 && i<12;
+        int blank=0;
+        unsigned inline_before=local;
+        for(int j=0;j<25;j++){
+            if(!lit())++blank;
+            step(1);
+        }
+        if(stall)assert(local>=inline_before+24);
+        assert(blank<=2);
+        if(i<6)dark[i]=blank;
+        else assert(blank==dark[i%6]);
+        stall=0;step(105);
     }
+    puts("All six transitions matched normal blackout lengths with a 500 ms worker stall.");
+    /* If the worker has already claimed the switch, the app must wait
+       for its completion. Delay only the completion, not the draw. */
+    send(CICFW_KEY_CW,1);step(80);
+    assert(job && port_worker() && port_layout()==1);
+    pending=1;job(arg);pending=0;
+    stall=1;step(3);
+    assert(port_worker() && !port_ready());
+    deliver_one();stall=0;step(130);
+    assert(!closed && lit());
+    /* Reject the switch job itself. The synchronous path still works. */
+    send(CICFW_KEY_CCW,1);step(79);
+    reject_job=1;step(5);reject_job=0;
+    assert(port_layout()==0 && !port_worker() && lit());
+    step(130);
+    /* Fail the first font open on a new face. The prior face must return
+       without resetting the connection or blocking the next switch. */
+    unsigned routes=route_calls;
+    send(CICFW_KEY_CW,1);step(79);
+    fail_font_once=1;step(155);
+    assert(!fail_font_once && !closed && port_layout()==0 && lit() && route_calls==routes);
+    puts("Recovered from a missing theme font without restarting diagnostics.");
     send(CICFW_KEY_CCW,1);step(220);assert(port_layout()==6);
     api->visible(0);finish();api->visible(1);step(180);
     /* Hold a query in the queue after its preceding draw completes.
@@ -233,5 +284,5 @@ int main(void){
     send(CICFW_KEY_BACK,1);step(100);assert(closed==1);
     assert(checked>4000);
     printf("Verified %u presentations, %u worker ticks and %u inline ticks\n",checked,prepared,local);
-    api->stop();finish();puts("Passed 19 switches, rotary inputs, hide/show, BACK and shutdown.");
+    api->stop();finish();puts("Passed 21 successful switches, rotary inputs, hide/show, BACK and shutdown.");
 }

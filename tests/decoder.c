@@ -103,7 +103,95 @@ static void expect(Signal id,double v){
     if (!snap.item[id].valid || fabs(snap.item[id].value-v)>=0.01) fprintf(stderr,"signal %d expected %g got %g (valid %d)\n",id,v,snap.item[id].value,snap.item[id].valid);
     assert(snap.item[id].valid && fabs(snap.item[id].value-v)<0.01);
 }
+/* Model the F11 report using an N47 UDS profile and the normal job loop.
+   The connection stays open but the two preferred meter requests fail. */
+static unsigned failures, alternatives, speed_reads, failure_reason;
+static int reject_speed;
+static int f11_answer(unsigned target,const CfwCarStep *s,unsigned n,CfwCarReply *r){
+    const uint8_t *q=s[0].bytes;
+    if(n==1 && s->size==3){
+        if((target==0x12 && !memcmp(q,"\x22\xf4\x42",3)) ||
+           (target==0x60 && !memcmp(q,"\x22\xd1\x0d",3))){
+            ++failures;
+            r->nrc=failure_reason;return -1;
+        }
+        if(target==0x63 && !memcmp(q,"\x22\x17\x0c",3)){
+            *r=(CfwCarReply){.size=5,.bytes={0x62,0x17,0x0c,0x37,0x78}};
+            ++alternatives;return 0;
+        }
+        if(target==0x60 && !memcmp(q,"\x22\x20\x10",3)){
+            *r=(CfwCarReply){.size=5,.bytes={0x62,0x20,0x10,0x01,0x81}};
+            ++alternatives;return 0;
+        }
+        if(target==0x12 && !memcmp(q,"\x22\xf4\x0d",3)){
+            ++speed_reads;
+            if(reject_speed){r->nrc=0x31;return 1;}
+            *r=(CfwCarReply){.size=4,.bytes={0x62,0xf4,0x0d,67}};
+            return 0;
+        }
+        assert(memcmp(q,"\x22\x5a\xb1",3));
+    }
+    assert(n!=3 || s[0].bytes[0]!=0x2c || s[0].bytes[1]!=0xf0);
+    return answer(target,s,n,r);
+}
+static void f11_start(unsigned id,unsigned reason){
+    fixture=f11_answer;
+    identity=(N57Response){.size=6,.bytes={0x62,0xf1,0x50,id>>16,id>>8,id}};
+    const EngineDef *e=engine_lookup(&identity,0x12);
+    assert(e && !n57_profile_builtin(e->definition,&p));
+    failures=alternatives=speed_reads=reject_speed=0;
+    failure_reason=reason;
+    live_visible(1);
+}
+static void f11(void){
+    const uint8_t moving[]={0,0,0,231,0,0,0,50}, idle[]={0,0,0,231,0,0,0,0};
+    const uint8_t range[]={0,0,0,236,0,0,1,154};
+    now=0xfffffe00u;
+    f11_start(0x0f17b4,CFW_CAR_MOST);
+    for(unsigned i=0;i<60;++i){
+        live_data(231,moving,8);
+        if(!(i%5))live_data(236,range,8);
+        if(!i){live_snapshot(&snap);assert(!snap.item[SPEED].valid);}
+        run(50);expect(SPEED,50);expect(RANGE,410);
+    }
+    assert(failures==2 && alternatives>40 && speed_reads==0);
+    expect(RPM,2000);expect(VOLT,14.2);expect(FUEL,38.5);
+    assert(snap.item[OIL].valid && snap.item[CLT].valid);
+    run(20);expect(SPEED,50);
+    run(50);expect(SPEED,67);assert(speed_reads>0 && speed_reads<=5);
+    /* A new HMI packet overrides an in-flight speed read. */
+    unsigned count=speed_reads;
+    for(unsigned i=0; i<50 && speed_reads==count; ++i){
+        live_poll();
+        if(job){
+            pending=1;job(arg);pending=0;
+            if(speed_reads!=count)live_data(231,idle,8);
+            job=NULL;done(arg);
+        }
+        now+=20;
+    }
+    assert(speed_reads==count+1);
+    run(50);expect(SPEED,0);assert(speed_reads==count+1);
+    f11_start(0x0f17b4,CFW_CAR_MOST);
+    reject_speed=1;
+    run(1500);assert(!snap.item[SPEED].valid && speed_reads==1);
+    expect(RPM,2000);expect(VOLT,14.2);expect(FUEL,38.5);
+    reject_speed=0;
+    run(150);expect(SPEED,67);
+    const unsigned errors[]={CFW_CAR_NO_SERVICE,CFW_CAR_LOST,CFW_CAR_OPEN+1};
+    for(unsigned i=0;i<sizeof errors/sizeof errors[0];++i){
+        f11_start(0x0f17b4,errors[i]);run(600);
+        assert(failures && !alternatives && !snap.item[VOLT].valid && !snap.item[FUEL].valid);
+    }
+    /* Same profile name, different family. Never infer N47 from D73N57E0. */
+    f11_start(0x0f17b0,CFW_CAR_MOST);
+    live_data(231,moving,8);run(200);
+    assert(!snap.item[SPEED].valid && !speed_reads);
+    fixture=NULL;
+    puts("N47 request-specific meter fallback, tagged HMI, speed expiry and OBD backoff passed");
+}
 int main(void){
+    f11();
     profiles();
     now=0xffffff00u;live_visible(1);run(35);
     expect(RPM,6270);expect(OIL,102);expect(CLT,89);expect(VOLT,14.2);expect(FUEL,38.5);

@@ -8,7 +8,9 @@ static FILE *font(const char *key){
     snprintf(path,sizeof path,"app/assets/%s",key);
     return fopen(path,"rb");
 }
+int fail_font_once;
 long cfw_file_size(int where,const char *key){
+    if(fail_font_once && strstr(key,".ttf")){fail_font_once=0;return -1;}
     if(!strcmp(key,"rails.bin") && getenv("TEST_MISSING_CACHE"))return -1;
     FILE *f=font(key);if(!f||where!=1)return -1;
     fseek(f,0,SEEK_END);long n=ftell(f);fclose(f);return n;
@@ -24,3 +26,8 @@ long cfw_file_read(int where,const char *key,uint32_t pos,void *buf,uint32_t byt
     return n;
 }
 void cfw_log(const char *fmt,...){fprintf(stderr,"log: %s\n",fmt);}
+
+/* The host fixture serializes both orders of worker and tick callbacks. */
+static int locked;
+void cfw_lock(void){if(locked)abort();locked=1;}
+void cfw_unlock(void){if(!locked)abort();locked=0;}

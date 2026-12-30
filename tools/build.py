@@ -1,8 +1,9 @@
-"""Build a stock CFW isolated app and optionally assemble the first-install ZIP."""
+"""Build a stock CFW isolated app and optionally assemble the combined USB ZIP."""
 import argparse
 import configparser
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,13 +16,23 @@ DIST = ROOT / "dist"
 APP = ROOT / "app"
 ID = "sport-display"
 PREFIX = "plugins/" + ID + "/"
-STOCK = "6bcaf973744809f390464592e7c1c28bc77f1f85a4e4a2c85e1cc2ed1e202243"
+CFW_VERSION = "0.12.4"
+STOCK = "566262d2c0383c64e41b773c3c4d91ecacb4df9d6e4c05180bd029b9c0c37c8b"
 SDK = "ad8f1209a5cfe3859593792a2f3c6886d61c51b247ee7cfbf63e4332d1c86364"
 
 
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
+
+
+def check_version(version):
+    # CFW's automatic installer compares up to four integers. Its menu
+    # accepts other strings, but one such string breaks the next USB update.
+    fields = version.split(".")
+    require(len(version) <= 15 and len(fields) in (3, 4) and
+            all(re.fullmatch(r"0|[1-9][0-9]{0,8}", field) for field in fields),
+            "Use three or four numeric fields in plugin.ini. Put RC labels on GitHub only.")
 
 
 def digest(data):
@@ -65,7 +76,7 @@ def verify(path, project):
 
 
 def assemble(stock, app, path):
-    require(digest(stock.read_bytes()) == STOCK, "Expected original CFW-0.12.0-usb.zip")
+    require(digest(stock.read_bytes()) == STOCK, f"Expected original CFW-{CFW_VERSION}-usb.zip")
     framework = files(stock)
     require(not framework.keys() & app.keys(), "Overlapping paths")
     # Preserve every original framework entry, including its file attributes.
@@ -90,6 +101,7 @@ def main():
     require(plugin["id"] == ID and plugin["name"] == "Sport Display" and
             plugin["menu"] == "VehicleInformation", "Unexpected app metadata")
     version = plugin["version"]
+    check_version(version)
     require(digest((args.sdk / "sdk.json").read_bytes()) == SDK, "Expected stock 0.12.0 SDK")
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -107,7 +119,7 @@ def main():
         if args.cfw_usb:
             path = Path(tmp) / "first.zip"
             assemble(args.cfw_usb, entries, path)
-            outputs[base + "-with-CFW-0.12.0.zip"] = path
+            outputs[base + f"-with-CFW-{CFW_VERSION}.zip"] = path
         sums = ""
         for name, path in outputs.items():
             shutil.copyfile(path, DIST / name)

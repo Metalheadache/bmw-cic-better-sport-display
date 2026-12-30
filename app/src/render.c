@@ -54,6 +54,8 @@ static Node *definition(const char *s) {
     fail("unknown gradient %s", s);
 }
 static plutovg_canvas_t *cv;
+/* Keep the parent canvases reachable if a nested draw exits via fail(). */
+static plutovg_canvas_t *parents[4];
 static plutovg_surface_t *screen, *metal, *hatch;
 static plutovg_surface_t *layers[4];
 static display_row_t working_rows[4][HEIGHT];
@@ -246,6 +248,7 @@ plutovg_path_cubic_to(p,0x1.7afdd2p+9f,0x1.2dce54p+8f,0x1.795a7cp+9f,0x1.33b082p
             strcpy(run->content, text);
             if (!paths[index])
                 paths[index] = plutovg_path_create();
+            if (!paths[index]) fail("text path allocation");
             plutovg_path_reset(paths[index]);
             plutovg_path_add_path(paths[index], p, NULL);
         }
@@ -264,7 +267,9 @@ static void paint(const char *s) {
     if (EQ(tag, "pattern")) {
         if (!hatch) {
             hatch = plutovg_surface_create(7, 7);
+            if (!hatch) fail("hatch allocation");
             plutovg_canvas_t *tile = plutovg_canvas_create(hatch);
+            if (!tile) fail("hatch canvas");
             plutovg_canvas_set_rgba(tile, 134 / 255.f, 168 / 255.f, 1, .16f);
             plutovg_canvas_fill_rect(tile, 0, 0, 1, 7);
             plutovg_canvas_destroy(tile);
@@ -373,7 +378,9 @@ static void draw_body(Node *i, Style st) {
         st.size = i->font_size;
     if (i->text_anchor)
         st.anchor = i->text_anchor;
+    plutovg_state_t *before_save = cv->state;
     plutovg_canvas_save(cv);
+    if (cv->state == before_save) fail("canvas state");
     if (transform && *transform) {
         plutovg_matrix_t m;
         if (!plutovg_matrix_parse(&m, transform, -1))
@@ -430,7 +437,10 @@ static void draw_body(Node *i, Style st) {
                 fail("group allocation");
             plutovg_matrix_t m;
             plutovg_canvas_get_matrix(cv, &m);
-            cv = plutovg_canvas_create(layers[depth]);
+            plutovg_canvas_t *group = plutovg_canvas_create(layers[depth]);
+            if (!group) fail("group canvas");
+            parents[depth] = parent;
+            cv = group;
             cv->dirty_left = left[depth];
             cv->dirty_right = right[depth++];
             for (int y = 0; y < HEIGHT; y++) {
@@ -606,8 +616,11 @@ int begin_display(int design, const char *mode) {
     if (!screen)
         return 0;
     cv = plutovg_canvas_create(screen);
-    if (!cv)
+    if (!cv) {
+        plutovg_surface_destroy(screen);
+        screen = NULL;
         return 0;
+    }
     if (layout == 4 && !prepare_metal()){end_display();return 0;}
     if(layout==6){open_rails();if(atlas)open_plate();}
     reset_motion(mode);
@@ -645,6 +658,10 @@ int frame_snapshot(const Snapshot *raw, double dt, double in, double out, int re
     if (!raw || dt < 0 || dt > 10 || !isfinite(dt) || !isfinite(in) || !isfinite(out))
         return 0;
     if (setjmp(on_error)) {
+        while(depth>0){
+            plutovg_canvas_destroy(cv);
+            cv=parents[--depth];
+        }
         display_track_fade(0);fade_base=0;
         display_glow_background(0);
         retained_reset();

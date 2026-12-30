@@ -79,7 +79,32 @@ static int car_reply(unsigned target,const CfwCarStep *s,unsigned n,CfwCarReply 
     if (reply_mode==8)r->bytes[r->size-1]=0xff;
     return 0;
 }
+static void range_packets(void) {
+    unsigned km=0;
+    const uint8_t *a=(const uint8_t *)"\0\0\0\xec\0\0\x01\x9a";
+    assert(range_event(a,8,&km) && km==410);
+    assert(range_event((const uint8_t *)"\0\0\0\xec\x01\x9a",6,&km) && km==410);
+    assert(range_event((const uint8_t *)"\0\4\x01\x9a",4,&km) && km==410);
+    assert(range_event((const uint8_t *)"\0\4\0\0\x01\x9a",6,&km) && km==410);
+    assert(range_event((const uint8_t *)"\0\0\0\xec\0\0\0\0",8,&km) && km==0);
+    assert(!range_event((const uint8_t *)"\0\0\0\xe7\0\0\0\x32",8,&km));
+    assert(!range_event((const uint8_t *)"\0\0\0\xe7\0\x32",6,&km));
+    assert(!range_event((const uint8_t *)"\0\0\0\xec\xff\xff",6,&km));
+    assert(!range_event((const uint8_t *)"\0\0\0\xec\0\0\x07\xd1",8,&km));
+    assert(!range_event((const uint8_t *)"\0\0\0\xec\x01\0\0\x32",8,&km));
+    assert(!range_event((const uint8_t *)"\0\x09\0\x36",4,&km));
+    assert(!range_event(a,7,&km) && !range_event(a,9,&km) && !range_event(NULL,8,&km));
+    live_visible(1);
+    live_data(236,a,8);
+    live_snapshot(&snap);
+    assert(snap.item[RANGE].valid && snap.item[RANGE].value==410);
+    now+=9500;
+    live_data(236,(const uint8_t *)"\0\0\0\xe7\0\0\0\x32",8);
+    now+=501;live_snapshot(&snap);
+    assert(!snap.item[RANGE].valid);
+}
 int main(void) {
+    range_packets();
     fixture=car_reply;group_fixture=group;
     now=0xfffffe80u;
     reset(0,0);

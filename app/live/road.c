@@ -2,16 +2,18 @@
 #include <string.h>
 int n57_place_speed(const unsigned char *, unsigned, double *);
 
-/* E84 event 231 wraps a 32-bit value in a 32-bit model ID. Only the
-   stationary value has been corroborated. A nonzero word is a cue to
-   read physical units separately, never a UTF-16 digit or a scale guess. */
+/* CIC model 231. The tagged unsigned integer matches the speed_value
+   format and real_parcels fixture in cic-xdrive (0a4e4a3). Only use it
+   for an identified N47. E84 still requires a separate moving speed. */
 RoadMode road_event(const uint8_t *b, unsigned n, double *kmh) {
     if (!b || n<2 || n>128 || n%2) return ROAD_INVALID;
     if (n>=4 && !memcmp(b,"\0\0\0\xe7",4)) {
         if (n!=8 || !memcmp(b+4,"\xff\xff\xff\xff",4)) return ROAD_INVALID;
-        if (memcmp(b+4,"\0\0\0\0",4)) return ROAD_QUERY;
-        *kmh = 0;
-        return ROAD_PARKED;
+        unsigned v=0;
+        for (unsigned i=4;i<8;++i) v=v*256u+b[i];
+        if (v>400) return ROAD_QUERY;
+        *kmh=v;
+        return v ? ROAD_TAGGED : ROAD_PARKED;
     }
     if (b[0]==0 && (b[1]==4 || b[1]==0)) {
         if (n!=6) return ROAD_INVALID;
@@ -28,10 +30,24 @@ RoadMode road_event(const uint8_t *b, unsigned n, double *kmh) {
     return !n57_place_speed(b,n,kmh) ? ROAD_LEGACY : ROAD_INVALID;
 }
 
+/* Stock CFW forwards the entire parcel, including any model ID.
+   Sport Data's on_data_tankrange accepts a 16- or 32-bit km payload
+   after the envelope. Never scan the payload for a plausible distance. */
+int range_event(const uint8_t *b, unsigned n, unsigned *km) {
+    if (!b || !km || (n!=4 && n!=6 && n!=8)) return 0;
+    int tagged = n>=6 && !memcmp(b,"\0\0\0\xec",4);
+    if (!tagged && (n==8 || b[0] || (b[1]!=0 && b[1]!=4))) return 0;
+    unsigned v=0;
+    for (unsigned i=tagged?4:2; i<n; ++i) v=v*256u+b[i];
+    if (v>(tagged ? 2000u : 3000u)) return 0;
+    *km=v;
+    return 1;
+}
+
 /* 22 F4 0D as in Sport Data telemetry.c. MEVD174K IVKMH (5AB1)
    is an unsigned word in 1/128 km/h, read directly or via the same
    single-value KWP block layout as Live Monitor. One CFW job per try.
-   The caller restricts these reads to a confirmed E84-type Bosch profile. */
+   Only a confirmed E84-type Bosch profile can use the two IVKMH reads. */
 int road_read(unsigned method, double *kmh, ReadReport *report) {
     static const uint8_t obd[]={0x22,0xf4,0x0d}, ivkmh[]={0x22,0x5a,0xb1};
     static const uint8_t clear[]={0x2c,0xf0,4}, define[]={0x2c,0xf0,2,1,2,0x5a,0xb1,1};
