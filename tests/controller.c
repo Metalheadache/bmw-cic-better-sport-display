@@ -12,11 +12,22 @@ extern int fail_font_once;
 extern int port_worker(void);
 extern int port_ready(void);
 extern int port_restart(void);
+extern int port_menu(void),port_save_error(void);
+extern unsigned port_view(void),port_stored(void),port_edit(void);
+extern int subscribed,peak_resets,options_bytes,fail_write,options_writes;
+extern unsigned char saved_options[];
 static uint32_t expected[WIDTH*HEIGHT];
 static unsigned checked, local, prepared;
 void cfw_exit(void){closed++;}
 static uint32_t screen[WIDTH*HEIGHT];
-static void flush(lv_disp_drv_t *d,const lv_area_t *a,lv_color_t *p){lv_disp_flush_ready(d);}
+static unsigned flushed;
+static void flush(lv_disp_drv_t *d,const lv_area_t *a,lv_color_t *p){
+    /* In direct mode the flush argument is the entire framebuffer.
+       Measure the active LVGL clip once per invalidated region. */
+    const lv_area_t *clip=d->draw_ctx->clip_area;
+    flushed+=(clip->x2-clip->x1+1)*(clip->y2-clip->y1+1);
+    lv_disp_flush_ready(d);
+}
 static const CfwApp *api;
 extern int port_layout(void);
 static void step(int n){
@@ -28,9 +39,10 @@ static void step(int n){
         int have=port_ready() && !port_restart();
         if(have)memcpy(expected,pixels(),sizeof expected);
         int layout=port_layout();
+        unsigned view=port_view();
         api->tick(20);
         lv_tick_inc(20);lv_timer_handler();
-        if(!closed && have && layout==port_layout()){
+        if(!closed && have && layout==port_layout() && view==port_view()){
             assert(!memcmp(screen,expected,sizeof screen));
             ++checked;
         }
@@ -188,6 +200,132 @@ static void cache_regression(void){
     }
     puts("800 Race and Segment frames matched the full path renderer.");
 }
+/* Compare the menu after a partial update with a fresh paint, including
+   both ends of the dial and multi-step detents. */
+static void verify_menu_paint(void){
+    assert(port_menu());
+    lv_refr_now(NULL);
+    memcpy(expected,screen,sizeof screen);
+    lv_obj_invalidate(lv_scr_act());
+    lv_refr_now(NULL);
+    if(memcmp(screen,expected,sizeof screen)){
+        for(int i=0;i<WIDTH*HEIGHT;i++){
+            if(screen[i]==expected[i])continue;
+            fprintf(stderr,"Settings redraw differs at (%d,%d), %08x vs %08x\n",
+                    i%WIDTH,i/WIDTH,expected[i],screen[i]);
+            abort();
+        }
+    }
+}
+static void settings_regression(void){
+    enum { ALL_VIEWS=64 };
+    assert(!port_view() && !subscribed && !port_stored() && !options_writes);
+    /* Opening the panel waits for the preceding worker draw. Closing
+       restores every pixel, including gauges that would otherwise hold. */
+    for(int i=0;i<30 && !port_worker();++i)step(1);
+    assert(port_worker());
+    send(CICFW_KEY_UP,1);
+    stall=1;step(3);assert(!port_menu());
+    stall=0;step(3);
+    assert(port_menu() && !port_worker() && memcmp(screen,pixels(),sizeof screen));
+    assert((screen[0]&0xffffff)==0x080a0d && (screen[WIDTH-1]&0xffffff)==0x080a0d);
+    assert((screen[48*WIDTH+459]&0xffffff)==0xff9248);
+    if(getenv("SETTINGS_SCREEN")){
+        FILE *f=fopen(getenv("SETTINGS_SCREEN"),"wb");
+        assert(f && fwrite(screen,1,sizeof screen,f)==sizeof screen);
+        fclose(f);
+    }
+    unsigned max_pixels=0;
+    for(unsigned i=1;i<=8;i++){
+        flushed=0;
+        send(CICFW_KEY_CW,1);step(1);
+        lv_refr_now(NULL);
+        assert(flushed && flushed<WIDTH*HEIGHT/2);
+        if(flushed>max_pixels)max_pixels=flushed;
+        verify_menu_paint();
+    }
+    for(unsigned i=0;i<8;i++){
+        send(CICFW_KEY_CCW,3);step(1);
+        verify_menu_paint();
+    }
+    puts("All eight menu positions passed incremental redraw checks.");
+    printf("Maximum single-detent redraw %u pixels.\n",max_pixels);
+    send(CICFW_KEY_PUSH,1);step(1);
+    assert(port_edit()==UNIT_US);
+    verify_menu_paint();
+    memcpy(expected,pixels(),sizeof expected);
+    send(CICFW_KEY_BACK,1);step(1);
+    assert(!port_menu() && !options_writes && !memcmp(screen,expected,sizeof expected));
+    step(3);
+    /* Every field has a separate toggle. Rotate back from the preset
+       to apply. A cancelled or failed write must leave the old file. */
+    send(CICFW_KEY_UP,1);step(2);
+    unsigned flags=0;
+    static const unsigned bits[]={UNIT_MPH,UNIT_MILES,UNIT_F,UNIT_GAL,UNIT_PSI,ALL_VIEWS};
+    for(unsigned i=0;i<6;i++){
+        send(CICFW_KEY_CW,1);send(CICFW_KEY_PUSH,1);step(1);
+        flags|=bits[i];
+        assert(port_edit()==flags);
+        verify_menu_paint();
+    }
+    send(CICFW_KEY_CW,1);
+    reject_job=1;send(CICFW_KEY_PUSH,1);step(1);reject_job=0;
+    assert(port_menu() && port_save_error() && !options_writes && !subscribed);
+    verify_menu_paint();
+    fail_write=1;send(CICFW_KEY_PUSH,1);step(2);fail_write=0;
+    assert(port_menu() && port_save_error() && !options_writes && !subscribed);
+    verify_menu_paint();
+    send(CICFW_KEY_PUSH,1);step(1);
+    assert(!port_menu() && !port_view() && port_stored()==flags && options_writes==1 && subscribed);
+    step(79);assert(!port_view());
+    step(1);assert(port_view()==UNIT_US);
+    step(115);assert(!closed && lit());
+    saved_options[3]^=UNIT_F;
+    assert(!port_stored());
+    saved_options[3]^=UNIT_F;
+    options_bytes--;assert(!port_stored());options_bytes++;assert(port_stored()==flags);
+    send(CICFW_KEY_UP,1);step(2);
+    send(CICFW_KEY_PUSH,1);assert(port_edit()==ALL_VIEWS);
+    send(CICFW_KEY_CCW,2);send(CICFW_KEY_PUSH,1);
+    assert(!port_edit());
+    send(CICFW_KEY_CW,1);send(CICFW_KEY_PUSH,1);step(190);
+    assert(!closed && !port_view() && !port_stored() && !subscribed && options_writes==2);
+    /* A save is atomic. A camera takeover during an in-progress unit
+       transition or a pending write must preserve the applied choice. */
+    send(CICFW_KEY_UP,1);step(2);
+    send(CICFW_KEY_CW,3);send(CICFW_KEY_PUSH,1);
+    send(CICFW_KEY_CW,4);send(CICFW_KEY_PUSH,1);step(12);
+    assert(port_stored()==UNIT_F && !port_view());
+    api->visible(0);finish();api->visible(1);step(110);
+    assert(port_view()==UNIT_F && !subscribed);
+    send(CICFW_KEY_UP,1);step(2);
+    send(CICFW_KEY_CW,3);send(CICFW_KEY_PUSH,1);
+    send(CICFW_KEY_CW,4);send(CICFW_KEY_PUSH,1);
+    assert(port_stored()==UNIT_F);
+    api->visible(0);finish();api->visible(1);step(110);
+    assert(!port_view() && !port_stored() && options_writes==4);
+    /* An unfinished edit cannot leak through camera takeover or BACK. */
+    send(CICFW_KEY_UP,1);step(2);send(CICFW_KEY_PUSH,1);
+    api->visible(0);finish();api->visible(1);step(110);
+    assert(!port_menu() && !port_view() && !port_stored());
+    /* Push switches the current face. All six rotary positions remain
+       in Turbo until the owner pushes again. */
+    int initial=port_layout();
+    send(CICFW_KEY_PUSH,1);step(79);
+    assert(!port_view() && !subscribed);
+    step(1);assert(port_view()==VIEW_TURBO && subscribed && port_layout()==initial);
+    step(110);send(CICFW_KEY_DOWN,1);assert(peak_resets==1 && !closed);
+    unsigned layouts=0;
+    for(int i=0;i<6;i++){
+        send(CICFW_KEY_CW,1);step(190);
+        assert(port_view()==VIEW_TURBO && subscribed && lit() && !closed);
+        layouts|=1u<<port_layout();
+    }
+    assert(layouts==0x6f && port_layout()==initial);
+    send(CICFW_KEY_PUSH,1);step(190);
+    assert(!port_view() && !subscribed && port_layout()==initial && !closed);
+    puts("Verified all six Turbo positions, peak controls, settings ownership, persistence and write failures.");
+}
 int main(void){
     status_regression();
     cache_regression();
@@ -281,6 +419,7 @@ int main(void){
     step(10);
     assert(local==old+10 && !closed);
     reject_job=0;
+    settings_regression();
     send(CICFW_KEY_BACK,1);step(100);assert(closed==1);
     assert(checked>4000);
     printf("Verified %u presentations, %u worker ticks and %u inline ticks\n",checked,prepared,local);

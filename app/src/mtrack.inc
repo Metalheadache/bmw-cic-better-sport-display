@@ -67,7 +67,7 @@ static void mtrack(void) {
         sprintf(s, "M%.1f %.1fL%.1f %.1f", d1(1280 - xo(y) + 88), d1(y), d1(1280 - xo(y2) + 88), d1(y2));
         e->d = s;
     }
-    double pk = C((atof(m.text[OM]) - 40) / 110);
+    double pk = C((fixed(val(OM,0),0) - 40) / 110);
     m.pk = m.first || m.still ? pk : track(m.pk, pk, 5);
     double py = 404 - 330 * m.pk;
     move(Q(peak), 1280 - xo(py) + 106, py);
@@ -116,6 +116,7 @@ static void mtrack(void) {
     for (int j = 0; j < 5; j++) {
         Node *e = VALUES[j];
         e->textContent = m.text[j];
+        if(turbo() && j==VOLT)e->font_size = strlen(m.text[j])>4 ? 30 : 36;
         double a = E(ago(j) / .32);
         op(e, .25 + .75 * a);
         move(e, -6 * (1 - a), 13 * (1 - a));
@@ -124,7 +125,7 @@ static void mtrack(void) {
     Q(rpm)->textContent = m.rpm;
     dash(Q(mb_clt), 100 * C((val(CLT, 40) - 40) / 90), 300);
     Q(mb_clt)->stroke = m.heat[1] == HOT ? "#ff1f35" : m.heat[1] == COLD ? "#2f7bff" : "#ffffff";
-    dash(Q(mb_fuel), 100 * C(val(FUEL, 0) / 63), 300);
+    dash(Q(mb_fuel), 100 * C(turbo() ? (val(FUEL,-50)+50)/200 : val(FUEL, 0)/63), 300);
     Q(mb_fuel)->stroke = m.low ? "#ffc400" : "#ffffff";
     static const char *const states[] = {"NO DATA", "COLD", "WARM UP", "READY", "HOT", "OIL --"};
     Q(state)->textContent = states[m.state];

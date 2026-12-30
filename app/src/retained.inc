@@ -28,7 +28,7 @@ typedef struct {
     int borrowed,visits,band[BANDS+1];
 } Stamp;
 static Stamp main_stamps[MAX_NODES],*alternate,*stamps=main_stamps, *stack_order[MAX_NODES],*writing;
-static Dot saved_dots[12][512];
+static Dot saved_dots[17][512];
 static unsigned affected[BANDS];
 /* A snapshot stores the exact sequence of composited layers below the
    first changing object in each tile. DFS rank is independent of visibility.
@@ -152,6 +152,36 @@ static __attribute__((always_inline)) inline unsigned scale_pixel(unsigned v,uns
  * and apply the current premultiplied color on every active fade step. */
 typedef struct {plutovg_span_t *span;int n;} SegmentShape;
 static SegmentShape seg_shapes[MAX_NODES];
+/* The moving arcs and pointer outlines arrive in long single-color
+   batches. Reserve once, keep the coverage math identical, and update the
+   retained extent a band at a time instead of after every small span. */
+static void record_batch(const plutovg_span_t *p,int count,unsigned color){
+    Stamp *s=writing;
+    if(count>s->capacity-s->n){
+        int cap=(s->n+count+255)&~255;
+        Run *r=realloc(s->runs,cap*sizeof *r);
+        if(!r)fail("span cache");
+        s->runs=r;s->capacity=cap;
+    }
+    Run *out=s->runs+s->n;
+    int band=-1;
+    unsigned bits=0;
+    for(;count--;p++){
+        unsigned v=p->coverage==255?color:scale_pixel(color,p->coverage);
+        if(!v || !p->len)continue;
+        int y=p->y>>4;
+        if(y!=band){
+            if(bits)s->mask[band]|=bits;
+            band=y;bits=0;
+            if(y<s->first)s->first=y;
+            if(y>s->last)s->last=y;
+        }
+        bits|=region(p->x,p->len);
+        *out++=(Run){p->x,p->y,p->len,0,v};
+    }
+    if(bits)s->mask[band]|=bits;
+    s->n=out-s->runs;
+}
 void display_record_color(const plutovg_span_t *p,int count,unsigned color){
     if(layout==2 && writing && count>0){
         int id=writing-stamps;
@@ -163,6 +193,10 @@ void display_record_color(const plutovg_span_t *p,int count,unsigned color){
         }
     }
     if(!color)return;
+    if(count>=32 && layout==3 && turbo()){
+        record_batch(p,count,color);
+        return;
+    }
     for(;count--;p++){
         unsigned v=p->coverage==255?color:scale_pixel(color,p->coverage);
         if(!v||!p->len)continue;
@@ -235,6 +269,8 @@ void display_record_image(unsigned *target,int n,const unsigned *src,unsigned co
 }
 extern unsigned display_color(plutovg_color_t,float);
 #include "numerals.inc"
+#include "track_values.inc"
+#include "stuttgart.inc"
 #include "panels.inc"
 #include "dial_mask.inc"
 #include "readout.inc"
@@ -421,10 +457,40 @@ static __attribute__((always_inline)) inline void put_run(unsigned *pixel,Stamp 
         else for(int j=0;j<n;j++)p[j]=v+scale_pixel(p[j],a);
     }
 }
+/* Moving readouts invalidate all the tiles covering their own ink. Once
+   the snapshot boundary has reached those tiles we can replay the entire
+   stamp in paint order. Keep the small, solid text loop free of the large
+   panel/gradient code, preserving 8-bit rounding for every edge sample. */
+static __attribute__((noinline)) void replay_complex(unsigned *dst,Stamp *s,Run *r){
+    put_run(dst,s,r,r->x,r->n);
+}
+static void replay_whole(unsigned *dst,Stamp *s){
+    for(int j=0;j<s->n;j++){
+        Run *r=s->runs+j;
+        if(r->image){replay_complex(dst,s,r);continue;}
+        unsigned *p=dst+r->y*WIDTH+r->x;
+        unsigned v=r->value,a=255-(v>>24);
+        int n=r->n;
+        if(n==1){*p=a?v+scale_pixel(*p,a):v;continue;}
+        if(!a){
+            while(n>=4){p[0]=p[1]=p[2]=p[3]=v;p+=4;n-=4;}
+            while(n--)*p++=v;
+        }else{
+            unsigned bg=*p,result=v+scale_pixel(bg,a);
+            *p++=result;
+            for(int k=1;k<n;k++,p++)*p=*p==bg?result:v+scale_pixel(*p,a);
+        }
+    }
+}
 static void replay(unsigned *dst,Stamp *s,const unsigned *mask){
     /* During either fade every row is already dirty. Keep paint order,
        avoid index construction, lookups and tile intersections. */
     if(fade_base){film_replay(dst,s);return;}
+    if((layout==3||layout==6) && s->n && turbo()){
+        int j=s->first;
+        while(j<=s->last && !(s->mask[j]&~mask[j]))j++;
+        if(j>s->last){replay_whole(dst,s);return;}
+    }
     if(layout==2 && s->first<=s->last){
         int j=s->first;
         while(j<=s->last && !(s->mask[j]&~mask[j]))j++;
@@ -561,7 +627,7 @@ static void retained_reset(void){
     segment_warm=0;
     free(dial_ink);dial_ink=NULL;
     for(int i=0;i<2;i++){free(strip_memo[i]);strip_memo[i]=NULL;}
-    clear_labels();drop_digits();drop_panels();
+    clear_labels();clear_track_values();clear_stuttgart();drop_digits();drop_panels();
     for(int id=0;id<MAX_NODES;id++)free(seg_shapes[id].span);
     memset(seg_shapes,0,sizeof seg_shapes);
     free(swap_runs.runs);memset(&swap_runs,0,sizeof swap_runs);

@@ -10,12 +10,16 @@
 #include "engine.h"
 
 static const Signal gauges[] = {RPM, CLT, OIL, VOLT, FUEL, SPEED};
-static const char *const labels[] = {"rpm","coolant","oil","voltage","fuel","speed"};
-static const unsigned period[] = {45, 800, 800, 1400, 4000, 200};
-enum { NUM = sizeof gauges / sizeof gauges[0], ENGINE = 3, ROAD = NUM-1, ABSENT = -1, AUX = -2 };
+enum { BASE = sizeof gauges / sizeof gauges[0], ENGINE = 3, ROAD = BASE-1,
+       BAROMETER = BASE, MANIFOLD, INTAKE, NUM, ABSENT = -1, AUX = -2,
+       BARO_TTL_MS = 5000 };
+static const char *const labels[NUM] = {"rpm","coolant","oil","voltage","fuel","speed",
+                                        "baro","map","iat"};
+static const unsigned period[NUM] = {45, 800, 800, 1400, 4000, 200, 2000, 100, 1000};
 typedef struct {
-    unsigned generation, probe, failures, next, tries, slow;
+    unsigned generation, turbo_epoch, probe, failures, next, tries, slow;
     unsigned silence, scan, scanned, confirming;
+    unsigned proven, group;
     int ready, check_route, n20_profile, read[NUM];
     unsigned option[NUM], misses[NUM], switched[N57_PROFILE_READS];
     uint32_t due[NUM], probe_due;
@@ -25,7 +29,9 @@ typedef struct {
 } Session;
 
 typedef struct {
-    unsigned generation, road_epoch;
+    unsigned generation, road_epoch, turbo_epoch, peak_epoch;
+    int turbo, have_baro, lost;
+    Sample baro, map;
     RoadMode road_mode;
     int matched_n47;
     uint32_t delay;
@@ -43,9 +49,58 @@ static unsigned hmi_seen;
 static int n47;
 static Sample tagged_speed;
 static uint32_t resume_at;
+static int turbo;
+static unsigned turbo_epoch, peak_epoch;
+static Sample ambient;
+static uint32_t boost_reference;
 
 static int reached(uint32_t now, uint32_t due) {
     return (int32_t)(now-due) >= 0;
+}
+
+void live_reset_peak(void) {
+    ++peak_epoch;
+    samples.item[PEAK_BOOST]=(Sample){0};
+}
+
+static void clear_turbo(void) {
+    ++turbo_epoch;
+    ambient=(Sample){0};
+    samples.item[BOOST]=samples.item[IAT]=(Sample){0};
+}
+
+void live_turbo(int enable) {
+    if (turbo==!!enable) return;
+    turbo=!!enable;
+    clear_turbo();
+}
+
+static int fresh_baro(uint32_t now) {
+    return ambient.valid && now-ambient.timestamp<=BARO_TTL_MS;
+}
+
+/* A new manifold pressure sample is the only event that can set a peak.
+   Never re-evaluate an old manifold reading when BARO changes. */
+static void turbo_complete(const Job *j, uint32_t now) {
+    if (j->clear || j->lost) {
+        clear_turbo();
+        live_reset_peak();
+        return;
+    }
+    if (!turbo || !j->turbo || turbo_epoch!=j->turbo_epoch) return;
+    Sample iat=j->result.item[IAT];
+    if (iat.valid && now-iat.timestamp<=IAT_TTL_MS) samples.item[IAT]=iat;
+    if (j->baro.valid && now-j->baro.timestamp<=BARO_TTL_MS) ambient=j->baro;
+    if (!j->map.valid || now-j->map.timestamp>BOOST_TTL_MS || !fresh_baro(now) ||
+        j->peak_epoch!=peak_epoch) return;
+    /* Both absolute pressures come from the same matched ECM in hPa.
+       Preserve vacuum for the live reading, keep only positive peaks. */
+    double bar=(j->map.value-ambient.value)/1000.0;
+    publish(&samples,BOOST,bar,j->map.timestamp);
+    boost_reference=ambient.timestamp;
+    Sample peak=samples.item[PEAK_BOOST];
+    if (samples.item[BOOST].valid && bar>0 && (!peak.valid || bar>peak.value))
+        samples.item[PEAK_BOOST]=samples.item[BOOST];
 }
 
 /* Losing the DME must not invalidate the cluster or reset its retry timers. */
@@ -56,8 +111,13 @@ static void discover(Session *s, uint32_t when) {
     s->probe = s->tries = s->failures = 0;
     s->scan = s->scanned = s->confirming = s->silence = 0;
     s->bosch = BOSCH_NONE;
+    s->proven=s->group=0;
     s->read[ROAD] = ABSENT;
     s->option[ROAD] = s->misses[ROAD] = 0;
+    for (unsigned i=BASE; i<NUM; ++i) {
+        s->read[i]=ABSENT;
+        s->misses[i]=0;
+    }
     memset(s->switched,0,sizeof s->switched);
     for (unsigned i=0; i<ENGINE; ++i) {
         s->read[i] = ABSENT;
@@ -65,13 +125,28 @@ static void discover(Session *s, uint32_t when) {
     }
 }
 
-static int bind_engine(Session *s, const EngineDef *e, const CfwCarReply *reply) {
+static int bind_engine(Session *s, const EngineDef *e, const CfwCarReply *reply, int exact) {
     N57Profile *p = &s->profile;
     if (n57_profile_builtin(e->definition,p) || !p->verified || p->target != e->address ||
         p->version != (e->kwp ? 3u : 2u) || strcmp(e->name,p->name)) return -1;
     for (unsigned i=0; i<p->count; ++i)
         if (p->reads[i].signal <= N57_OIL) s->read[p->reads[i].signal] = (int)i;
     if (s->read[0] < 0 && s->read[1] < 0 && s->read[2] < 0) return 0;
+    /* Optional signals require an exact identity. No target pressure or
+       assumed sea-level substitute when either measured value is absent. */
+    if (exact) {
+        for (unsigned i=0; i<p->count; ++i) {
+            switch (p->reads[i].signal) {
+                case N57_BARO: s->read[BAROMETER]=(int)i; break;
+                case N57_MAP:  s->read[MANIFOLD]=(int)i; break;
+                case N57_IAT:  s->read[INTAKE]=(int)i; break;
+            }
+        }
+        if (s->read[BAROMETER]<0 || s->read[MANIFOLD]<0)
+            s->read[BAROMETER]=s->read[MANIFOLD]=ABSENT;
+        s->group=p->version==3 && p->target==0x12 && !strcmp(p->name,"MEVD17KW");
+        for (unsigned i=BASE; i<NUM; ++i) s->due[i]=cfw_time_ms();
+    }
     if (s->read[1] == ABSENT && e->address == 0x12 && !strcmp(e->name,"MSS60") &&
         sport_mss60(reply)) s->read[1] = AUX;
     for (unsigned i=0; i<ENGINE; ++i) s->due[i] = cfw_time_ms();
@@ -157,7 +232,7 @@ static void identify(Session *s, Job *j) {
                        id.bytes[3]*65536u+id.bytes[4]*256u+id.bytes[5];
         if (k) variant = id.bytes[12]*256u+id.bytes[13];
         e = engine_lookup(&id,target);
-        int match = e ? bind_engine(s,e,&reply) : 0;
+        int match = e ? bind_engine(s,e,&reply,!engine_used_fallback(e,&id)) : 0;
         result = !e ? "unmatched" : match < 0 ? "invalid-profile" : !match ? "no-gauges" :
                  engine_used_fallback(e,&id) ? "compatible" : "exact";
         key = (revision ^ (variant<<16)) + 0x1000u;
@@ -192,6 +267,35 @@ static void identify(Session *s, Job *j) {
             s->probe_due = now+100;
         } else backoff(s);
     } else s->probe_due = now + 100;
+}
+
+/* Exact profile mappings only. Keep raw pressures private to this job,
+   and decode shared IAT from the RPM block without another bus request. */
+static int turbo_read(Session *s, Job *j, unsigned channel, unsigned at,
+                      const CfwCarReply *reply, const ReadReport *report, uint32_t now) {
+    int ok=0;
+    for (unsigned i=BASE; i<NUM; ++i) {
+        if (s->read[i]<0) continue;
+        const N57Read *r=s->profile.reads+s->read[i];
+        double value;
+        if (r->job!=at || n57_decode(r,reply->bytes,reply->size,&value)) continue;
+        if (i==INTAKE) {
+            /* An unavailable 8-bit sensor (FF) can decode to 143.25 °C. */
+            if (r->width==1 && reply->bytes[r->offset]==0xff) continue;
+            publish(&j->result,IAT,value,now);
+        } else {
+            /* All measured pressure jobs in this profile set are single
+               values. Reject extra block data rather than assuming a layout. */
+            if (reply->size!=r->offset+r->width) continue;
+            Sample *pressure=i==BAROMETER ? &j->baro : &j->map;
+            *pressure=(Sample){value,now,1};
+        }
+        s->due[i]=now+period[i];
+        s->misses[i]=0;
+        if (i==channel) ok=1;
+        else sport_log_read(&s->readings[i][0],labels[i],"profile",report,1);
+    }
+    return ok;
 }
 
 /* One profile job can supply multiple readings. An invalid sibling value
@@ -238,6 +342,10 @@ static int engine_read(Session *s, unsigned channel, Job *j, ReadReport *report,
             if (i != channel) sport_log_read(&s->readings[i][0],labels[i],"profile",report,1);
         }
     }
+    if (j->turbo) {
+        int optional=turbo_read(s,j,channel,at,&reply,report,now);
+        if (channel>=BASE) return optional;
+    }
     int ok = j->result.item[gauges[channel]].valid;
     /* A truncated or otherwise invalid F303 response is not useful. A
        confirmed MEVD1724 can still answer 4402 directly. */
@@ -249,18 +357,78 @@ static int engine_read(Session *s, unsigned channel, Job *j, ReadReport *report,
     return ok;
 }
 
+static int disconnected(const ReadReport *report) {
+    return report->rc==-1 && (report->nrc==CFW_CAR_LOST || report->nrc>=CFW_CAR_OPEN);
+}
+
+/* Live Monitor's KWP F0 grouping (src/transport.c), limited to the three
+   measured N55 words. First prove each individual reply. Rebuild the block
+   in one CFW job every time, as another client may use it between jobs. */
+static int pressure_group(Session *s, Job *j) {
+    static const unsigned channels[]={MANIFOLD,BAROMETER,N57_OIL};
+    static const uint8_t clear[]={0x2c,0xf0,4}, read[]={0x21,0xf0};
+    uint8_t define[20]={0x2c,0xf0};
+    const CfwCarStep steps[]={{clear,sizeof clear},{define,sizeof define},{read,sizeof read}};
+    const N57Read *field[3];
+    for (unsigned k=0; k<3; ++k) {
+        unsigned i=channels[k];
+        if (!(s->proven & (1u<<i)) || s->read[i]<0) return 0;
+        field[k]=&s->profile.reads[s->read[i]];
+        const N57Job *job=s->profile.jobs+field[k]->job;
+        const N57Step *d=&job->steps[1];
+        if (field[k]->width!=2 || field[k]->offset!=2 || job->step_count!=2 ||
+            job->steps[0].size!=3 || memcmp(job->steps[0].request,clear,3) ||
+            job->read.size!=2 || memcmp(job->read.request,read,2) ||
+            d->size!=8 || memcmp(d->request,"\x2c\xf0\x02\x01\x02",5)) return 0;
+        memcpy(define+2+6*k,d->request+2,6);
+        define[3+6*k]=(uint8_t)(1+2*k);
+    }
+    if (!n57_request_allowed(define,sizeof define,(const uint8_t *)"\x6c\xf0",2)) return 0;
+    ReadReport report;
+    CfwCarReply r={0};
+    int frame=!sport_query(s->profile.target,steps,3,300,&r,&report) &&
+              r.size==8 && !memcmp(r.bytes,"\x61\xf0",2);
+    uint32_t now=cfw_time_ms();
+    unsigned valid=0;
+    for (unsigned k=0; k<3 && frame; ++k) {
+        unsigned i=channels[k];
+        N57Read local=*field[k];
+        local.offset+=2*k;
+        double value;
+        if (n57_decode(&local,r.bytes,r.size,&value)) continue;
+        if (i==MANIFOLD) j->map=(Sample){value,now,1};
+        if (i==BAROMETER) j->baro=(Sample){value,now,1};
+        if (i==N57_OIL) publish(&j->result,OIL,value,now);
+        s->due[i]=now+period[i];
+        s->misses[i]=0;
+        ++valid;
+    }
+    if (valid!=3) {
+        /* Keep independently valid readings. Don't record a peak from a
+           broken pair or count an optional failure against the engine. */
+        if (!j->baro.valid) j->map.valid=0;
+        s->group=0;
+        j->lost=disconnected(&report);
+        if (j->lost) j->delay=3000;
+        cfw_log("Sport Display: pressure group unavailable, retrying individual jobs");
+    }
+    return 1;
+}
+
 static void read_channel(Session *s, Job *j, unsigned i) {
     ReadReport report = {.rc=-2};
     unsigned option = s->option[i];
     int ok, retry = 0;
     double value;
     const char *source;
+    if (i==MANIFOLD && s->group && pressure_group(s,j)) return;
     if (i==ROAD) {
         /* Optional speed failures cannot count against the engine or meters.
            Stop cycling after one failed pass, then retry at low frequency. */
         static const char *const methods[]={"OBD","IVKMH","IVKMH-block"};
         unsigned count = (unsigned)s->read[ROAD];
         ok = road_read(option,&value,&report);
+        j->lost=disconnected(&report);
         sport_log_read(&s->readings[i][option],labels[i],methods[option],&report,ok);
         uint32_t now = cfw_time_ms();
         if (ok) {
@@ -296,8 +464,9 @@ static void read_channel(Session *s, Job *j, unsigned i) {
         source = "profile";
         ok = engine_read(s,i,j,&report,&retry);
     }
+    j->lost=disconnected(&report);
     sport_log_read(&s->readings[i][option],labels[i],source,&report,ok);
-    if (s->read[i] >= 0) {
+    if (i<BASE && s->read[i] >= 0) {
         /* Complete one bounded pass through eligible methods before
            counting a channel failure. Never rotate on a service error. */
         unsigned count = bosch_count(s->bosch,gauges[i]);
@@ -319,16 +488,28 @@ static void read_channel(Session *s, Job *j, unsigned i) {
             }
         }
     }
-    if (ok) s->misses[i] = 0;
+    if (ok) {
+        s->misses[i]=0;
+        if (i>=BASE || (i==N57_OIL && report.size==4)) s->proven|=1u<<i;
+    }
     else if (!retry && s->misses[i] < 5) ++s->misses[i];
     uint32_t wait = ok ? period[i] : retry ? 100u : 150u << s->misses[i];
-    if (!ok && s->read[i] == AUX && s->misses[i] >= 3) wait = 15000;
+    if (!ok && (s->read[i] == AUX || i>=BASE) && s->misses[i] >= 3)
+        wait=(i>=BASE && report.rc==2 && (s->proven & (1u<<i))) ? 2000u : 15000u;
     s->due[i] = cfw_time_ms()+wait;
     /* A refused meter request must never stall a healthy engine, or vice versa. */
     if (report.rc == -1 && report.nrc != CFW_CAR_MOST) {
         s->due[i] = cfw_time_ms()+3000;
-        if (report.nrc == CFW_CAR_LOST || report.nrc >= CFW_CAR_OPEN) j->delay = 3000;
+        if (j->lost) j->delay = 3000;
     }
+}
+
+static int shares_engine_job(const Session *s, unsigned i) {
+    unsigned job=s->profile.reads[s->read[i]].job;
+    for (unsigned k=0; k<ENGINE; ++k)
+        if (s->read[k]>=0 && !s->option[k] && s->profile.reads[s->read[k]].job==job)
+            return 1;
+    return 0;
 }
 
 static void collect(void *arg) {
@@ -353,12 +534,20 @@ static void collect(void *arg) {
         else identify(s,j);
         return;
     }
+    if (s->turbo_epoch!=j->turbo_epoch) {
+        s->turbo_epoch=j->turbo_epoch;
+        for (unsigned i=BASE; i<NUM; ++i)
+            if (!s->misses[i]) s->due[i]=now;
+    }
+    /* The original schedule runs unchanged until optional data is requested. */
+    unsigned count=j->turbo ? NUM : BASE;
     j->delay = !s->ready && s->probe_due-now < 1000 ? s->probe_due-now : 1000;
-    for (unsigned n=0; n<NUM; ++n) {
+    for (unsigned n=0; n<count; ++n) {
         unsigned i;
-        if (n == (s->slow ? NUM-1 : 0)) i=0;
-        else i=1+(s->next+n-(s->slow ? 0 : 1))%(NUM-1);
+        if (n == (s->slow ? count-1 : 0)) i=0;
+        else i=1+(s->next+n-(s->slow ? 0 : 1))%(count-1);
         if (s->read[i]==ABSENT) continue;
+        if (i>=BASE && (shares_engine_job(s,i) || (i==MANIFOLD && !j->have_baro))) continue;
         if (i==ROAD && j->road_mode!=ROAD_QUERY) {
             /* Only N47 may fall back on silence. E84 needs a moving cue. */
             RoadMode cue = s->read[ROAD]==ROAD_OBD_ONLY ? ROAD_INVALID : ROAD_TAGGED;
@@ -371,8 +560,9 @@ static void collect(void *arg) {
         j->delay = 0;
         /* Interleave slow channels with RPM, even when the bus is busy. */
         s->slow = i == 0;
-        if (i) s->next = i%(NUM-1);
+        if (i) s->next = i%(count-1);
         read_channel(s,j,i);
+        if (j->lost) s->proven=0;
         return;
     }
 }
@@ -383,7 +573,7 @@ static void complete(void *arg) {
     if (!visible || j->generation != generation) return;
     if (j->matched_n47) n47=1;
     if (j->clear) n47=0;
-    for (unsigned i=0; i<NUM; ++i) {
+    for (unsigned i=0; i<BASE; ++i) {
         Signal id = gauges[i];
         if (i==ROAD) {
             if (j->road_epoch!=road_epoch || road_mode==ROAD_LEGACY || road_mode==ROAD_PARKED) continue;
@@ -391,7 +581,9 @@ static void complete(void *arg) {
         }
         if ((j->clear && i < ENGINE) || j->result.item[id].valid) samples.item[id] = j->result.item[id];
     }
-    resume_at = cfw_time_ms()+j->delay;
+    uint32_t now=cfw_time_ms();
+    turbo_complete(j,now);
+    resume_at = now+j->delay;
 }
 
 void live_visible(int on) {
@@ -400,6 +592,7 @@ void live_visible(int on) {
     hmi_seen = 0;
     n47=0;
     tagged_speed=(Sample){0};
+    ambient=(Sample){0};
     ++road_epoch;
     ++generation;
     resume_at = cfw_time_ms();
@@ -461,7 +654,9 @@ void live_poll(void) {
             road_mode=ROAD_INVALID;
             ++road_epoch;
         }
-        job = (Job){.generation=generation,.road_epoch=road_epoch,.road_mode=road_mode};
+        job = (Job){.generation=generation,.road_epoch=road_epoch,.road_mode=road_mode,
+                    .turbo=turbo,.turbo_epoch=turbo_epoch,.peak_epoch=peak_epoch,
+                    .have_baro=fresh_baro(now)};
         busy = 1;
         if (cfw_job(collect,complete,&job)) busy = 0;
     }
@@ -470,6 +665,8 @@ void live_poll(void) {
 void live_snapshot(Snapshot *out) {
     uint32_t now = cfw_time_ms();
     poll_snapshot((Provider){NULL,snapshot},now,out);
+    /* A newer atmospheric sample must not revive an expired pressure pair. */
+    if (now-boost_reference>BARO_TTL_MS) out->item[BOOST]=(Sample){0};
     /* Allow a complete 1 Hz interval for tagged HMI packets. Never extend
        the 750 ms freshness limit for ECU speed or other moving signals. */
     if (visible && n47 && road_mode==ROAD_TAGGED && now-tagged_speed.timestamp<=1500u)

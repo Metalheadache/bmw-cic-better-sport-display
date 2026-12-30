@@ -8,14 +8,31 @@ static FILE *font(const char *key){
     snprintf(path,sizeof path,"app/assets/%s",key);
     return fopen(path,"rb");
 }
+/* Mock the app-private preference file in memory. */
+unsigned char saved_options[8];
+int options_bytes=-1,fail_write,options_writes;
+int cfw_file_write(int where,const char *key,const void *buf,uint32_t bytes){
+    if(where!=0 || strcmp(key,"display.bin") || bytes>sizeof saved_options)abort();
+    if(fail_write)return -1;
+    memcpy(saved_options,buf,bytes);
+    options_bytes=(int)bytes;
+    ++options_writes;
+    return 0;
+}
 int fail_font_once;
 long cfw_file_size(int where,const char *key){
+    if(!where)return strcmp(key,"display.bin") ? -1 : options_bytes;
     if(fail_font_once && strstr(key,".ttf")){fail_font_once=0;return -1;}
     if(!strcmp(key,"rails.bin") && getenv("TEST_MISSING_CACHE"))return -1;
     FILE *f=font(key);if(!f||where!=1)return -1;
     fseek(f,0,SEEK_END);long n=ftell(f);fclose(f);return n;
 }
 long cfw_file_read(int where,const char *key,uint32_t pos,void *buf,uint32_t bytes){
+    if(!where){
+        if(strcmp(key,"display.bin") || pos || options_bytes<0 || (int)bytes>options_bytes)return -1;
+        memcpy(buf,saved_options,bytes);
+        return bytes;
+    }
     if(!strcmp(key,"rails.bin") && getenv("TEST_MISSING_CACHE"))return -1;
     FILE *f=font(key);if(!f||where!=1)return -1;
     fseek(f,pos,SEEK_SET);long n=fread(buf,1,bytes,f);fclose(f);

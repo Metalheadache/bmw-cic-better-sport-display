@@ -61,7 +61,7 @@ static void sport(void) {
         move(G(cell, i), (i < 2 ? -1 : 1) * 46 * (1 - b + o), 0);
     }
     move(Q(mk), 40 + 300 * C((val(OIL, 20) - 20) / 120), 6);
-    Q(fb)->width = d1(300 * C(val(FUEL, 0) / 63));
+    Q(fb)->width = d1(300 * C(turbo() ? (isnan(instant_boost) ? 0 : instant_boost/3) : val(FUEL, 0)/63));
     op(nodes + nodes->first, E(P(in, 0, .16)) * (1 - P(m.out, .62, 1)));
 }
 static double race_x(double v) { return 56 + 1168 * v / 9000; }
@@ -94,7 +94,7 @@ static void race(void) {
     Q(lim)->width = d1(1280 - race_x(m.limit));
     double k = E(m.sh / .16), d = m.dir * 150, gi = P(in, .45, .6) * (out <= .25);
     Q(gear)->textContent = gear(m.gear);
-    Q(gear2)->textContent = gear(m.old);
+    if(!turbo())Q(gear2)->textContent = gear(m.old);
     move(Q(gA), 0, d * (1 - k));
     move(Q(gB), 0, -d * k);
     op(Q(gA), k * gi);
@@ -111,6 +111,14 @@ static void race(void) {
         move(Q(gA),0,0);
         op(Q(gA),gi);
         op(Q(gB),0);
+    }
+    if(turbo()){
+        number->textContent=boost_centre;
+        number->font_size=strlen(boost_centre)>4 ? 78 : 96;
+        number->stroke_width=number->font_size*.085;
+        number->y=304;
+        move(Q(gA),0,0);move(Q(gB),0,0);
+        op(Q(gA),gi);op(Q(gB),gi);
     }
     for (int j = 0; j < 5; j++) {
         Node *e = VALUES[j];

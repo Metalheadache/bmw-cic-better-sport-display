@@ -37,7 +37,7 @@ static TextRun text_cache[MAX_NODES];
 typedef struct {
     short x, y, w;
 } Dot;
-static Dot dot_grid[12][512];
+static Dot dot_grid[17][512];
 static plutovg_span_t dot_spans[512 * 11];
 #define fail(...)                                                                                          \
     do {                                                                                                   \
@@ -352,6 +352,7 @@ void display_track_fade(int);
 extern int display_draw_ridge(plutovg_canvas_t *, const float (*)[2], plutovg_color_t,
                               float, plutovg_color_t, float, float);
 #include "plan.inc"
+static int turbo(void);
 #include "retained.inc"
 static void draw_body(Node *i, Style st) {
     const char *tag = i->tag, *transform = i->transform;
@@ -545,12 +546,18 @@ static void draw_body(Node *i, Style st) {
             plutovg_canvas_restore(cv);
             return;
         }
+        if(layout==6 && drive_base && i->textContent && track_value(i,st)){
+            plutovg_canvas_restore(cv);return;
+        }
         if(i->textContent && numerals(i,st)){
             plutovg_canvas_restore(cv);
             return;
         }
         Pose *pose=needle_slot(i,st);
         if(pose && recall_pose(pose,writing)){
+            plutovg_canvas_restore(cv);return;
+        }
+        if(layout==3 && stuttgart_digits(i,st)){
             plutovg_canvas_restore(cv);return;
         }
         geometry(i, st);
@@ -609,9 +616,14 @@ int begin_display(int design, const char *mode) {
         return 0;
     layout = design;
     display_plan_for(design);
+    /* Turbo readouts move at opposite ends of the display. Trim the
+       outer edges before the host combines the damage into one box. */
+    if(turbo() && layout==3)display_plan.refine=3;
+    if(turbo() && layout==6)display_plan=(DrawPlan){32,3,3,5,0,0};
     scene = &scenes[layout];
     background = scene->bg;
     memcpy(nodes, scene->nodes, scene->n * sizeof(Node));
+    view_legends();
     screen = plutovg_surface_create(WIDTH, HEIGHT);
     if (!screen)
         return 0;
@@ -692,7 +704,7 @@ int frame_snapshot(const Snapshot *raw, double dt, double in, double out, int re
         unsigned *tmp=backdrop;backdrop=other_backdrop;other_backdrop=tmp;
         other_glow=cached_glow;cached_glow=Q(glow)->opacity;switch_base=1;
     }
-    if(layout==6){
+    if(layout==6 && !turbo()){
         display_plan.refine=(!drive_base || m.red || m.r>=m.limit*.5) ? 4 : 0;
     }
     if(layout==6 && drive_base){

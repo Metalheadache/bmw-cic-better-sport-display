@@ -23,11 +23,27 @@ void port_repaint(void){
     draw(nodes,initial);
 }
 HOOK
-cp app/app.c "$tmp/app.c"
+cat > "$tmp/app.c" <<'HOOK'
+#define live_turbo test_subscription
+#define live_reset_peak test_reset
+HOOK
+cat app/app.c >> "$tmp/app.c"
 cat >> "$tmp/app.c" <<'HOOK'
 int port_worker(void){return work.busy;}
 int port_ready(void){return work.ready;}
-int port_restart(void){return restart||first;}
+int port_restart(void){return restart||first||prefs.open||prefs.panel;}
+int port_menu(void){return !!prefs.panel;}
+int port_save_error(void){return prefs.error;}
+unsigned port_view(void){return view;}
+unsigned port_stored(void){return read_preferences();}
+unsigned port_edit(void){return prefs.edit;}
+#undef live_turbo
+#undef live_reset_peak
+extern void live_turbo(int);
+extern void live_reset_peak(void);
+int subscribed,peak_resets;
+void test_subscription(int enabled){subscribed=enabled;live_turbo(enabled);}
+void test_reset(void){++peak_resets;live_reset_peak();}
 HOOK
 for unit in "$tmp/app.c" app/src/damage.c "$tmp/render.c" app/vendor/plutovg-*.c; do
     clang ${SANITIZE:+-fsanitize=address -fno-omit-frame-pointer} -Os -fPIC -std=gnu99 -ffreestanding -nostdinc -isystem "$SDK/include-app/libc" \

@@ -20,26 +20,39 @@ for page in [*root.glob("*.md"), *root.glob("docs/*.md")]:
 expected = (root / "docs/assets.csv").read_text()
 actual = subprocess.check_output([sys.executable, root / "tools/assets.py"], text=True)
 assert actual == expected, "Stale asset inventory"
-rows = list(csv.DictReader((root / "docs/performance.csv").open()))
-assert len(rows) == 6
-assert set(rows[0]) == {"theme", "frames_checked", "changed_images", "mean_fps", "modeled_cpu_pct"}
-for r in rows:
-    assert f"{int(r['changed_images'])/3600:.2f}" == r["mean_fps"]
-total = sum(int(r['frames_checked']) for r in rows)
+
+
+def results(path):
+    rows = list(csv.DictReader((root / path).open()))
+    assert len(rows) == 6
+    assert set(rows[0]) == {"theme", "frames_checked", "changed_images", "mean_fps", "modeled_cpu_pct"}
+    for r in rows:
+        assert f"{int(r['changed_images'])/3600:.2f}" == r["mean_fps"]
+        assert 0 < float(r["modeled_cpu_pct"]) <= 100
+    return rows
+
+
+def summary(r):
+    fps = float(r["mean_fps"])
+    if r["theme"] == "Segment" and round(fps, 1) == 30:
+        return "≈30.00"
+    return f"{fps:.1f}"
+
+
+standard = results("docs/performance.csv")
+turbo = results("docs/performance-turbo.csv")
+total = sum(int(r['frames_checked']) for r in standard + turbo)
 for name in ["README.md", "README.zh-CN.md", "docs/performance.md"]:
     text = (root / name).read_text()
     if name.startswith("docs/"):
         assert f"All {total:,} reference comparisons passed." in text
-    for r in rows:
-        fps, cpu = float(r["mean_fps"]), float(r["modeled_cpu_pct"])
-        line = f"| {r['theme']} | {fps:.1f} |"
+    for s, t in zip(standard, turbo, strict=True):
+        assert s["theme"] == t["theme"]
         if name.startswith("docs/"):
-            line += f" {cpu:.1f}% |"
-        elif line not in text.splitlines():
-            # A whole-FPS estimate must be marked approximate and still
-            # match the one-decimal summary in the performance notes.
-            assert round(fps, 1).is_integer()
-            line = f"| {r['theme']} | ≈{round(fps, 1):.2f} |"
+            line = (f"| {s['theme']} | {s['mean_fps']} | {t['mean_fps']} | "
+                    f"{s['modeled_cpu_pct']}% | {t['modeled_cpu_pct']}% |")
+        else:
+            line = f"| {s['theme']} | {summary(s)} | {summary(t)} |"
         assert line in text.splitlines(), (name, line)
     if name.startswith("README"):
         assert all(s in text for s in ("0.2.2-rc.2", "0.2.2-rc.3", f"Update to {version}",

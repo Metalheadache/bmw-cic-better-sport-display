@@ -41,7 +41,10 @@ static void segment(void) {
                  j == 5 && in >= 1 ? .05 : .24);
         }
     }
-    EACH(dot) op(G(dot, i), !EQ(m.text[VOLT], "--") && !dark && in > .27);
+    EACH(dot) {
+        const char *text=m.text[i ? FUEL : VOLT];
+        op(G(dot,i), (view ? strchr(text,'.')!=NULL : !EQ(m.text[VOLT],"--")) && !dark && in>.27);
+    }
     for (int j = 0; j < 2; j++) {
         int hot = m.heat[j] == HOT && !dark && in >= 1;
         op(j ? Q(p_clt) : Q(p_oil), hot);
@@ -136,6 +139,16 @@ static void word(int j) {
     op(b, to);
 }
 static void amber(void) {
+    if(m.first && turbo() && !(view&UNIT_PSI)){
+        /* Keep the unlit dot matrix aligned with the hundredths column. */
+        for(int i=0;i<2;i++){
+            int j=i ? 4 : 2;
+            Node *grid=G(ghost,j);
+            grid->dots=16+i;
+            grid->dot_count=0;
+            dots(grid,j,"8.88",0,99,0,99,1);
+        }
+    }
     double in = m.in, out = m.out;
     if (!m.still && m.t - m.held_at > .07) {
         strcpy(m.trail, m.held);

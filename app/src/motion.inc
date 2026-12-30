@@ -139,6 +139,9 @@ static void reset_motion(const char *mode) {
     }
     m.peak[0] = m.peak[1] = NAN;
 }
+#include "views.inc"
+static char boost_centre[20];
+static double instant_boost, instant_peak;
 #include "sport.inc"
 #include "instruments.inc"
 #include "digital.inc"
@@ -190,24 +193,32 @@ static void tick(const Snapshot *raw, double dt, double in, double out, int rese
     if (!a[SPEED].valid)
         strcpy(m.speed, "--");
     else
-        sprintf(m.speed, "%d", (int)floor(a[SPEED].value + .5));
+        sprintf(m.speed, "%d", (int)floor(display_value(SPEED,a[SPEED].value) + .5));
+    if(turbo()){
+        instant_boost=a[BOOST].valid ? a[BOOST].value : NAN;
+        instant_peak=a[PEAK_BOOST].valid ? a[PEAK_BOOST].value : NAN;
+        if(layout==1)reading(boost_centre,BOOST,instant_boost);
+    }
     int drop = 0;
     for (int j = 0; j < 5; j++) {
         if (j < 2 && a[j].valid)
             m.peak[j] = fmax(m.peak[j], a[j].value);
-        if (!a[j].valid && !isnan(m.n[j]))
+        if (!a[slot_signal(j)].valid && !isnan(m.n[j]))
             drop = 1;
+    }
+    /* A peak can never trail the current Race readout. Its digits have
+       no transition of their own, so apply the latest pair atomically. */
+    if(turbo() && layout==1){
+        m.n[FUEL]=instant_peak;
+        reading(m.text[FUEL],PEAK_BOOST,m.n[FUEL]);
     }
     if (m.first || drop || m.t - m.read >= .35) {
         for (int j = 0; j < 7; j++) {
-            double v = a[j].valid ? a[j].value : j >= OM && a[j - OM].valid ? m.peak[j - OM] : NAN;
+            Signal id=slot_signal(j);
+            double v = a[id].valid ? a[id].value : j >= OM && a[j - OM].valid ? m.peak[j - OM] : NAN;
             m.n[j] = v;
             char t[20];
-            int p = j == VOLT || j == FUEL;
-            if (isnan(v))
-                strcpy(t, "--");
-            else
-                sprintf(t, "%.*f", p, fixed(v, p));
+            reading(t,id,v);
             if (!m.first && !EQ(t, m.text[j])) {
                 strcpy(m.prior[j], m.text[j]);
                 m.change[j] = m.t;
@@ -218,7 +229,7 @@ static void tick(const Snapshot *raw, double dt, double in, double out, int rese
     }
     int oh = m.heat[0] = heat(m.n[0], 125), ch = m.heat[1] = heat(m.n[1], 112);
     m.state = engine_state(a, oh, ch);
-    m.low = val(FUEL, 10) < 10;
+    m.low = !turbo() && val(FUEL, 10) < 10;
     m.limit = oh == COLD ? 5600 : oh == WARM ? 7000 : 8000;
     double shift = m.limit == 8000 ? 8120 : m.limit;
     m.red = rpm >= shift && !(m.still && m.limit != 8000);

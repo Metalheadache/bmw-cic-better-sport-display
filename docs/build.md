@@ -42,12 +42,21 @@ For a native display test, set `LVGL_LIB` to a host build of CFW's LVGL 8 librar
 - `app/src` contains the renderer, compiled scenes, motion and dirty-region logic. Face numbers 4 and 7 are reserved. The six public faces use slots 0, 1, 2, 3, 5 and 6.
 - `app/src/strip.inc` caches the Race scale. It reconstructs fractional edges in their original paint order and uses ordinary drawing when a gear crosses the scale. `app/src/numerals.inc` caches exact digit positions on the black background.
 - Segment reuses fixed path coverage and keeps separate images for its normal and inverted colours. Its digit holds and all fade timing remain in `app/src/digital.inc`.
+- In Turbo, `app/src/stuttgart.inc` reuses rolling glyphs when every point matches at the rasterizer’s precision. `app/src/track_values.inc` caches M Track rail labels and boost digits, then applies the current opacity. Each face limits this extra glyph data to 2 MiB plus lookup tables and row buffers. The original drawing path handles cache allocation failures. Run `sh tests/load.sh` to compare both paths in metric and US units and check cleanup.
 - `app/assets` holds fonts and the M Track scanline cache. Run `python3 tools/assets.py > docs/assets.csv` after changing these files.
 - `app/live/provider.c` schedules one diagnostic job at a time. Only the worker queries CFW. Each visible tick snapshots time-limited readings. When the worker is free it draws the next image first, then runs a due diagnostic. While a query is pending the app thread prepares the next image. Only the app thread publishes to LVGL. A visibility change discards pending results from the previous view. The app never requests a VIN or writes a drive log.
 - `app/live/supplement.c` contains the optional voltage, fuel and exact-match MSS60 coolant readings. The displayed scale and lights remain visual presets, with no per-car shift-limit calibration.
 - Fuel and voltage have independent retry timers during engine discovery. KWP prefers an exact match. Only a known variant with one unambiguous profile at the nearest lower index on the same ECU can use a compatible match. Wildcards and UDS stay exact.
 - `app/live/bosch.c` provides alternate RPM, coolant and oil requests for positively identified N20 controllers. The normal profile runs first. Each alternate uses a separate worker job and a successful method stays selected for that channel. The app never selects a decoder by chassis code.
 - `app/live/diagnostics.c` reports connection, identification and read outcomes through CFW logging. See [missing readings](diagnostics.md) for the log export procedure.
+
+## Turbo view and display units
+
+Run `sh tests/views.sh` with the SDK, Clang and zlib. Set `PREVIEWS` to an existing output directory to export 24 native 1280 × 480 PNGs. The test also covers all 384 combinations of theme, view and five independent unit choices. `app/src/views.inc` changes labels on a private copy of the selected scene. Needle positions, shift lights and temperature warnings use the original physical values. Settings are stored in `CFW_DATA/display.bin`.
+
+`sh tests/test.sh` checks the provider with synthetic ECU data, including the E70 N55 [MEVD17KW profile](https://github.com/josemalm32/cic-live-monitor/blob/4a17b4ca6ef362873eacf34f42a8b29d29266153/profiles/ef/MEVD17KW.profile). Optional signals require an exact match. Boost in bar is measured manifold pressure minus measured ambient pressure, divided by 1,000 when both are in hPa. A stale or missing input blanks boost. Intake temperature can remain available independently.
+
+On MEVD17KW, RPM and intake temperature share a reply. After three valid individual reads, the provider tries a combined manifold, ambient and oil request. A rejected or malformed group returns to separate reads for that session. The default Standard view sends no extra requests. Enabling boost can slow RPM sampling. Short peaks can fall between replies. A session peak survives a view change and clears on reset or session loss.
 
 ## Theme switches
 
@@ -89,4 +98,4 @@ Run `python3 tests/docs.py` to check the two README files, local links, graphics
 
 Run `sh tests/dispatch.sh /path/to/cic-plugin-framework` with the stock 0.12.4 checkout to test worker handoff on two threads. Set `TSAN=1` for ThreadSanitizer. The test uses the stock host queue and lock, with numbered draws to detect dropped, repeated or reordered work.
 
-The optional `Sport-Display-0.2.3-traces.zip` contains the numeric lab traces and stripped comparison totals. Run `python3 tools/measure.py /path/to/traces` on the extracted directory to reproduce [the CSV](performance.csv). To package the original lab traces use `python3 tools/traces.py /path/to/raw-traces`. These tools audit the recorded rendering runs. Generating new instruction traces requires the separate emulator lab.
+The optional `Sport-Display-0.2.4-traces.zip` contains numerical traces and reference counts in `standard` and `turbo`. Run `python3 tools/measure.py` with each directory as its argument to reproduce the [two tables](performance.md). To package the original lab traces use `python3 tools/traces.py /path/to/raw-traces`. These tools audit the recorded rendering runs. Generating new instruction traces requires the separate emulator lab.

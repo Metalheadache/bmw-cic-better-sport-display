@@ -1,9 +1,12 @@
 #ifndef SPORT_TELEMETRY_H
 #define SPORT_TELEMETRY_H
 #include <stdint.h>
-/* Stable display units: °C, °C, volts, litres, km, °C, °C, rev/min, gear, km/h.
+/* Stable display units: °C, °C, volts, litres, km, °C, °C, rev/min, gear, km/h,
+   signed gauge bar, peak positive gauge bar, °C.
    Neutral = 0. 'P' and 'R' use their ASCII codes. Unknown is never zero. */
-typedef enum { OIL, CLT, VOLT, FUEL, RANGE, OM, CM, RPM, GEAR, SPEED, SIGNALS } Signal;
+typedef enum { OIL, CLT, VOLT, FUEL, RANGE, OM, CM, RPM, GEAR, SPEED,
+               BOOST, PEAK_BOOST, IAT, SIGNALS } Signal;
+enum { BOOST_TTL_MS = 750, IAT_TTL_MS = 3000 };
 typedef struct {
     double value;
     uint32_t timestamp;

@@ -1,9 +1,15 @@
 static double dial_angle(double v) { return -128 + 256 * v / 9000; }
 static void stuttgart(void) {
-    const double low[] = {0, 40, 40, 11, 0}, high[] = {9000, 130, 160, 16, 63};
+    double low[] = {0, 40, 40, 11, 0}, high[] = {9000, 130, 160, 16, 63};
     const double from[] = {-128, -150, 150, -150, 150}, to[] = {128, 24, -24, 14, -14};
     const int xs[] = {640, 338, 942, 130, 1150}, ys[] = {240, 262, 262, 284, 284};
     double values[] = {m.r, val(CLT, 40), val(OIL, 40), val(VOLT, 11), val(FUEL, 0)};
+    if(turbo()){
+        /* Original 5- and 3-interval scales, in physical gauge bar. */
+        low[3]=0;high[3]=2.5;high[4]=3.15;
+        values[3]=isnan(instant_boost) ? 0 : instant_boost;
+        values[4]=isnan(instant_peak) ? 0 : instant_peak;
+    }
     double in = m.in, out = m.out, nd = 0;
     for (int i = 0; i < 5; i++) {
         double lo = from[i], hi = to[i], a = mix(lo, hi, P(values[i], low[i], high[i]));
@@ -40,6 +46,11 @@ static void stuttgart(void) {
         int h = (i < 2 ? 78 : i == 4 ? 40 : 48) * (rising(i) ? 1 : -1);
         v->textContent = m.text[i];
         w->textContent = previous(i);
+        if(turbo() && i==VOLT){
+            /* Leave room for the minus sign when the manifold is in vacuum. */
+            v->font_size = strlen(v->textContent)>4 ? 40 : 50;
+            w->font_size = strlen(w->textContent)>4 ? 40 : 50;
+        }
         move(v, 0, h * (1 - ez));
         move(w, 0, -h * ez);
         op(w, c < 1);

@@ -14,6 +14,7 @@ static void run(unsigned times){
 
 static N57Profile p;
 static N57Response identity;
+static unsigned extra_jobs;
 
 /* Route each synthetic ID through the real scheduler. Answer only the
    exact request and setup sequence in that identity's compiled profile. */
@@ -34,24 +35,31 @@ static int answer(unsigned target,const CfwCarStep *s,unsigned n,CfwCarReply *re
         unsigned i=0;
         while(i<n-1 && match_step(s+i,spec->steps+i))++i;
         if(i<n-1)continue;
+        int regular=0;
         for(unsigned k=0;k<p.count;++k){
             const N57Read *a=p.reads+k;
-            if(a->job!=j || a->signal>N57_OIL)continue;
+            if(a->job!=j)continue;
+            double goal;
+            if(a->signal<=N57_OIL){goal=a->signal?85:2000;regular=1;}
+            else if(a->signal==N57_MAP)goal=1150;
+            else if(a->signal==N57_BARO)goal=1000;
+            else if(a->signal==N57_IAT)goal=30;
+            else continue;
             memcpy(reply->bytes,a->prefix,a->prefix_size);
-            unsigned raw=(unsigned)round(((a->signal?85:2000)-a->add)/a->scale);
+            unsigned raw=(unsigned)round((goal-a->add)/a->scale);
             for(unsigned b=0;b<a->width;++b)
                 reply->bytes[a->offset+(a->little?b:a->width-1-b)]=raw>>(8*b);
             if(reply->size<a->offset+a->width)reply->size=a->offset+a->width;
         }
         if(reply->size && !strcmp(p.name,"MEVD1724") && !memcmp(reply->bytes,"\x62\x40\0",3))
             reply->size=31; /* complete Bosch UDS measurement block */
-        if(reply->size)return 0;
+        if(reply->size){if(!regular)++extra_jobs;return 0;}
     }
     return 2;
 }
 static void profiles(void){
     fixture=answer;
-    unsigned count=0, values=0;
+    unsigned count=0, values=0, pressure=0, intake=0;
     for(unsigned i=0;i<sizeof engines/sizeof engines[0];++i){
         const EngineDef *e=engines+i;
         N57Response r={0};
@@ -72,7 +80,9 @@ static void profiles(void){
         ++count;
         identity=r;
         live_visible(1);
+        extra_jobs=0;
         run(100);
+        assert(!extra_jobs && !snap.item[BOOST].valid && !snap.item[IAT].valid);
         if(!strcmp(e->name,"EDME82"))assert(!snap.item[RPM].valid);
         static const Signal channels[]={RPM,CLT,OIL};
         for(unsigned n=0;n<p.count;n++){
@@ -94,9 +104,32 @@ static void profiles(void){
             assert(got.valid && fabs(got.value-v)<0.01);
             ++values;
         }
+        /* Run every mapping with optional reads enabled too. Keep IAT
+           independent when the ECU has no measured pressure pair. */
+        int map=0, baro=0, iat=0;
+        for(unsigned n=0;n<p.count;n++){
+            map|=p.reads[n].signal==N57_MAP;
+            baro|=p.reads[n].signal==N57_BARO;
+            iat|=p.reads[n].signal==N57_IAT;
+        }
+        live_turbo(1);run(150);
+        assert(snap.item[BOOST].valid==(map && baro));
+        assert(snap.item[PEAK_BOOST].valid==(map && baro));
+        assert(snap.item[IAT].valid==iat);
+        if(map && baro){
+            assert(fabs(snap.item[BOOST].value-.15)<.01);
+            assert(snap.item[PEAK_BOOST].value==snap.item[BOOST].value);
+            ++pressure;
+        }
+        if(iat){
+            assert(fabs(snap.item[IAT].value-30)<1.1);
+            ++intake;
+        }
+        live_turbo(0);
     }
     printf("%u identity mappings and %u reading fixtures passed\n",count,values);
-    assert(count==182 && values==460);
+    printf("%u mappings with measured boost and %u with intake temperature passed\n",pressure,intake);
+    assert(count==182 && values==460 && pressure==129 && intake==179);
     fixture=NULL;
 }
 static void expect(Signal id,double v){

@@ -12,20 +12,26 @@
 | **Amber** | **M Track** |
 | ![Amber 琥珀色点阵仪表](docs/images/amber.png) | ![M Track 红蓝斜向刻度](docs/images/m-track.png) |
 
+## 视图与单位
+
+- **按下旋钮**，在当前主题的标准视图和 Turbo 视图之间切换。Turbo 可显示相对大气压的增压压力、峰值增压和进气温度，具体读数取决于发动机控制单元。
+- **向上推旋钮**打开设置。可选公制或美制，也可分别设置车速、距离、温度、燃油量和压力的单位。旋转选择，按下更改，选择 **Apply settings** 保存，按 **BACK** 取消。
+- 在 Turbo 视图中**向下推旋钮**可重置峰值。默认仅记录 Turbo 视图中采样到的最高正增压值。选择 **Peak recording → All views** 可在标准视图中继续采样。
+
 ## U 盘安装
 
 适用于 **1280 × 480 的 CIC HIGH**，请确认已启用 `REMOTE_HMI=aktiv`。从 Releases 中选**一个**安装包，解压到空白 FAT32 U 盘根目录。等 iDrive 启动后，将 U 盘插入手套箱内的 USB 接口。
 
 | 当前情况 | 安装包 |
 |---|---|
-| 首次安装或更新应用及 CFW | `Sport-Display-0.2.3-with-CFW-0.12.4.zip` |
-| 已安装 CFW 0.12.4，只需安装或更新应用 | `Sport-Display-0.2.3-app.zip` |
+| 首次安装或更新应用及 CFW | `Sport-Display-0.2.4-with-CFW-0.12.4.zip` |
+| 已安装 CFW 0.12.4，只需安装或更新应用 | `Sport-Display-0.2.4-app.zip` |
 
-**整合包** · [CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/docs/user/install.md) 会自动启动。请等待安装结束，如主机重启，等重启完成。首次安装或从 RC1（`0.2.2`）升级时，应用会自动安装或更新。
+**整合包** · [CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/docs/user/install.md) 会自动启动。请等待安装结束，如主机重启，等重启完成。首次安装或从 RC1（`0.2.2`）或 `0.2.3` 升级时，应用会自动安装或更新。
 
 **从 RC2 或 RC3 升级** · CFW 会跳过版本号为 `0.2.2-rc.2` 或 `0.2.2-rc.3` 的应用。请保留同一只 U 盘，按下方步骤在菜单中手动更新一次，无需卸载旧版。
 
-**独立应用包或一次性手动更新** · 进入 **设置 → CFW → Install and manage apps**。首次安装选择 **+ Sport Display**，升级选择 **Sport Display → Update to 0.2.3**。如提示重启，请按提示操作。
+**独立应用包或一次性手动更新** · 进入 **设置 → CFW → Install and manage apps**。首次安装选择 **+ Sport Display**，升级选择 **Sport Display → Update to 0.2.4**。如提示重启，请按提示操作。
 
 使用整合包后，可查看 U 盘中的 `CFWINSTALL.TXT`。若 `APP_KEPT sport-display` 后显示的仍是旧版本，请按上方菜单步骤更新应用。
 
@@ -44,16 +50,16 @@ CFW 的 Live Monitor 提供 **85 份配置**，涵盖 77 个主控和 8 个副�
 
 ## 刷新表现
 
-每款主题在原版 CFW 0.12.4 环境下模拟行驶一小时，只统计画面实际发生变化的帧。
+每款主题的两种视图均在原版 CFW 0.12.4 环境下各模拟行驶一小时，平均帧率只统计画面实际发生变化的帧。
 
-| 主题 | 平均帧率（FPS） |
-|---|---:|
-| Sport | 42.8 |
-| Race | 35.1 |
-| Segment | ≈30.00 |
-| Stuttgart | 38.9 |
-| Amber | 39.1 |
-| M Track | 40.0 |
+| 主题 | 标准视图 FPS | Turbo 视图 FPS |
+|---|---:|---:|
+| Sport | 42.8 | 45.4 |
+| Race | 35.1 | 36.1 |
+| Segment | ≈30.00 | 37.4 |
+| Stuttgart | 38.8 | 37.1 |
+| Amber | 39.1 | 42.2 |
+| M Track | 40.0 | 39.2 |
 
 [测试方法和 CPU 占用估算](docs/performance.md) · [从源码构建](docs/build.md)
 
