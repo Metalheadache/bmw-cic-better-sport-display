@@ -17,6 +17,7 @@ Six full-screen instrument clusters for the original **BMW CIC HIGH** widescreen
 - **Press** the controller to switch between Standard and Turbo on the same theme. Turbo shows boost relative to ambient pressure, peak boost and intake air temperature where the ECU provides them.
 - **Tilt up** to open Settings. Select Metric or US, or choose speed, distance, temperature, fuel volume and pressure individually. Turn to select, press to change and choose **Apply settings** to save. **BACK** cancels.
 - **Tilt down** in Turbo to reset the peak. It records the highest positive boost sampled in Turbo. Choose **Peak recording → All views** to keep sampling in Standard too.
+- In Settings, **tilt right** to open [Diagnostics](docs/diagnostics.md). Press to hold the screen for a photo. Press again to resume, or use **BACK** to return to Settings.
 
 ## USB installation
 
@@ -24,14 +25,14 @@ Use a **1280 × 480 CIC HIGH** with `REMOTE_HMI=aktiv`. Extract **one** ZIP from
 
 | Your setup | ZIP |
 |---|---|
-| Fresh install or update with CFW included | `Sport-Display-0.2.4-with-CFW-0.12.4.zip` |
-| App only on CFW 0.12.4 | `Sport-Display-0.2.4-app.zip` |
+| Fresh install or update with CFW included | `Sport-Display-0.3.0-with-CFW-0.12.5.zip` |
+| App only on CFW 0.12.5 | `Sport-Display-0.3.0-app.zip` |
 
-**Combined ZIP** · The [CFW installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/docs/user/install.md) starts automatically. Wait for it to finish and for any restart. The same stick automatically handles fresh installs and updates from `0.2.2` (RC1) or `0.2.3`.
+**Combined ZIP** · The [CFW installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/user/install.md) starts automatically. Wait for it to finish and for any restart. The same stick automatically handles fresh installs and updates from `0.2.2` (RC1), `0.2.3` or `0.2.4`.
 
 **Upgrading from RC2 or RC3** · CFW skips automatic app updates from `0.2.2-rc.2` and `0.2.2-rc.3`. Leave the same stick connected and use the menu below once. No uninstall is needed.
 
-**App-only ZIP or one-time update** · Open **Settings → CFW → Install and manage apps**. Select **+ Sport Display** for a new install or **Sport Display → Update to 0.2.4** for an update. Restart CIC if prompted.
+**App-only ZIP or one-time update** · Open **Settings → CFW → Install and manage apps**. Select **+ Sport Display** for a new install or **Sport Display → Update to 0.3.0** for an update. Restart CIC if prompted.
 
 Check `CFWINSTALL.TXT` on the combined stick. If it says `APP_KEPT sport-display` with an older version, use the menu update above.
 
@@ -46,11 +47,11 @@ CFW's Live Monitor provides **85 profiles** across 77 primary and 8 secondary co
 | E series | E46, E53, E60, E63, E65, E68, E70, E71, E72, E83, E84, E85, E87, E89, E90 |
 | F series | F01, F04, F10, F15, F20, F25, F30, F56, F80 |
 
-[Find your engine and available readings](docs/profiles.md). Make sure CIC HIGH is fitted in your car.
+[Find your engine and available readings](docs/profiles.md). Make sure CIC HIGH is fitted in your car. Some [Asian-market CIC units](docs/transport.md) can display speed or range while engine data remains unavailable.
 
 ## Refresh rate
 
-Each view ran for one simulated hour per theme on stock CFW 0.12.4. Average FPS counts only visible image changes.
+Sport Display 0.2.4 ran for one simulated hour per theme in each view on stock CFW 0.12.4. Average FPS counts only visible image changes.
 
 | Theme | Standard FPS | Turbo FPS |
 |---|---:|---:|

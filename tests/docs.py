@@ -12,6 +12,7 @@ from build import CFW_VERSION
 cfg = configparser.ConfigParser()
 cfg.read(root / "app/plugin.ini")
 version = cfg["plugin"]["version"]
+assert f'#define SPORT_DISPLAY_VERSION "{version}"' in (root / 'app/status_view.h').read_text()
 for page in [*root.glob("*.md"), *root.glob("docs/*.md")]:
     for href in re.findall(r"\]\(([^)]+)\)", page.read_text()):
         if href.startswith(("http://", "https://", "#")):
@@ -55,6 +56,7 @@ for name in ["README.md", "README.zh-CN.md", "docs/performance.md"]:
             line = f"| {s['theme']} | {summary(s)} | {summary(t)} |"
         assert line in text.splitlines(), (name, line)
     if name.startswith("README"):
+        assert 'docs/diagnostics.md' in text and ('tilt right' in text or '向右推' in text)
         assert all(s in text for s in ("0.2.2-rc.2", "0.2.2-rc.3", f"Update to {version}",
                                        "CFWINSTALL.TXT", "APP_KEPT sport-display"))
         assert text.count("](docs/images/") == 6

@@ -6,6 +6,8 @@
 #include <string.h>
 #include <zlib.h>
 
+uint32_t cfw_time_ms(void){return 0;}
+
 static void word(FILE *fp, unsigned n){
     unsigned char b[]={n>>24,n>>16,n>>8,n};
     assert(fwrite(b,1,sizeof b,fp)==sizeof b);

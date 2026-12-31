@@ -274,21 +274,30 @@ static plutovg_glyph_t* plutovg_glyph_cache_get(plutovg_glyph_cache_t* cache, pl
 /* Only packaged, flat font assets. No file system access. */
 extern long cfw_file_size(int,const char *);
 extern long cfw_file_read(int,const char *,uint32_t,void *,uint32_t);
+extern uint32_t cfw_time_ms(void);
+extern void cfw_log(const char *,...);
 plutovg_font_face_t* plutovg_font_face_load_from_file(const char *path,int index){
     const char *p=strrchr(path,'/');
     if(!p||!p[1])return NULL;
     const char *key=p+1;
+    uint32_t start=cfw_time_ms();
     long n=cfw_file_size(1,key);
     if(n<32||n>1024*1024)return NULL;
     void *d=malloc((size_t)n);
     if(!d)return NULL;
     uint32_t off=0;
     while(off<(uint32_t)n){
-        uint32_t chunk=n-off;if(chunk>16384)chunk=16384;
+        /* CFW opens and closes the asset on every read. Use the existing
+           destination buffer and keep handling short reads. */
+        uint32_t chunk=n-off;if(chunk>262144u)chunk=262144u;
         long r=cfw_file_read(1,key,off,(unsigned char *)d+off,chunk);
         if(r<=0||r>chunk){free(d);return NULL;}
         off+=(uint32_t)r;
     }
+    /* One entry for a cold read that costs at least one target frame.
+       Only the bundled asset basename is recorded. */
+    uint32_t elapsed=cfw_time_ms()-start;
+    if(elapsed>=20u)cfw_log("Sport Display: font-read asset=%s ms=%u",key,elapsed);
     return plutovg_font_face_load_from_data(d,off,index,free,d);
 }
 plutovg_font_face_t* plutovg_font_face_load_from_data(const void* data, unsigned int length, int ttcindex, plutovg_destroy_func_t destroy_func, void* closure)

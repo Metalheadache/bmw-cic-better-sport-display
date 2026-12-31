@@ -12,8 +12,11 @@ check() {
     "$tmp/$name"
 }
 check identity
+check profile_import app/live/profile.c app/live/definitions.c
 check bosch app/live/bosch.c
 check decoder app/live/*.c app/src/telemetry.c
 check turbo app/live/*.c app/src/telemetry.c
 check recovery app/live/*.c app/src/telemetry.c
+check coverage app/live/*.c app/src/telemetry.c
 check road app/live/*.c app/src/telemetry.c
+check status app/live/*.c app/src/telemetry.c

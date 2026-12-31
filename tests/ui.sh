@@ -33,6 +33,9 @@ int port_worker(void){return work.busy;}
 int port_ready(void){return work.ready;}
 int port_restart(void){return restart||first||prefs.open||prefs.panel;}
 int port_menu(void){return !!prefs.panel;}
+int port_diagnostics(void){return prefs.diagnostics ? 1+prefs.held : 0;}
+const char *port_connection(void){return page.detail[LINK_ROW].value;}
+const char *port_channel(unsigned i){return page.channel[i].value;}
 int port_save_error(void){return prefs.error;}
 unsigned port_view(void){return view;}
 unsigned port_stored(void){return read_preferences();}
@@ -50,6 +53,13 @@ for unit in "$tmp/app.c" app/src/damage.c "$tmp/render.c" app/vendor/plutovg-*.c
         -isystem "$(clang -print-resource-dir)/include" -Iapp -Iapp/src -I"$SDK/include" \
         -DLV_CONF_INCLUDE_SIMPLE -c "$unit" -o "$tmp/$(basename "$unit").o"
 done
-clang ${SANITIZE:+-fsanitize=address -fno-omit-frame-pointer} -O2 -std=gnu99 -DLV_CONF_INCLUDE_SIMPLE -I"$SDK/include" -Iapp/src \
-    tests/controller.c tests/files.c app/live/*.c app/src/telemetry.c "$tmp"/*.o "$LVGL_LIB" -lm -o "$tmp/ui"
-"$tmp/ui"
+build_ui_test() {
+    clang ${SANITIZE:+-fsanitize=address -fno-omit-frame-pointer} -O2 -std=gnu99 -DLV_CONF_INCLUDE_SIMPLE -I"$SDK/include" -Iapp/src \
+        "tests/$1.c" tests/files.c app/live/*.c app/src/telemetry.c "$tmp"/*.o "$LVGL_LIB" -lm -o "$tmp/$1"
+}
+build_ui_test startup
+for mode in normal queued mid-fade diagnosis resume hidden owned-release owned-timeout switch-timeout slow-tick irregular refused early-loss; do
+    "$tmp/startup" "$mode"
+done
+build_ui_test controller
+"$tmp/controller"

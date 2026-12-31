@@ -2,18 +2,18 @@
 
 Use Python 3.11+, a native C compiler and `sh4-linux-gnu-gcc`. The release build used GCC 14.2.0. The official isolated-app kit supplies the runtime headers and linker checks. No QNX SDK or BMW system image is needed.
 
-1. Use the unchanged [0.12.0 SDK](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.0) (`CFW-sdk.zip`) with the original [0.12.4 runtime](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.4) (`CFW-0.12.4-usb.zip`). Check the hashes before extracting the SDK.
+1. Use the unchanged [0.12.0 SDK](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.0) (`CFW-sdk.zip`) with the original [0.12.5 runtime](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.5) (`CFW-0.12.5-usb.zip`). Check the hashes before extracting the SDK.
 2. Set `SDK` to the folder containing `cfw.py`. Leave the installer ZIP intact.
 3. From the project root run the checks and build.
 
 | Upstream file | SHA-256 |
 |---|---|
 | `CFW-sdk.zip` | `eb3dc0c25f38d21693ad9905e62dee4e35e32ba93a1fa0def0519c7474960a04` |
-| `CFW-0.12.4-usb.zip` | `566262d2c0383c64e41b773c3c4d91ecacb4df9d6e4c05180bd029b9c0c37c8b` |
+| `CFW-0.12.5-usb.zip` | `f388c01dbf66f8c7faaa1e32d99da17fb187a9526c99705c1f328731f3638f74` |
 
 ```sh
 export SDK=/path/to/extracted/SDK
-export STOCK=/path/to/CFW-0.12.4-usb.zip
+export STOCK=/path/to/CFW-0.12.5-usb.zip
 sh tests/test.sh
 python3 tools/build.py --sdk "$SDK" --cfw-usb "$STOCK"
 python3 tests/package.py "$STOCK"
@@ -24,9 +24,9 @@ Omit `--cfw-usb` for just the app. The build runs the SDK's check, build and pac
 
 ## USB upgrades
 
-Keep the app ID stable. Use increasing numeric versions such as `0.2.3` and `0.2.4` in `app/plugin.ini`. A suffix containing letters prevents an automatic update in either direction. The [automatic installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/packaging/installer/copie_scr.plain.sh#L355-L414) checks both version strings. An installed RC2 or RC3 needs one update from the [CFW menu](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/docs/user/using-cfw.md). The combined stick already contains the menu package.
+Keep the app ID stable. Use increasing numeric versions such as `0.2.4` and `0.3.0` in `app/plugin.ini`. A suffix containing letters prevents an automatic update in either direction. The [automatic installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/packaging/installer/copie_scr.plain.sh#L355-L414) checks both version strings. An installed RC2 or RC3 needs one update from the [CFW menu](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/user/using-cfw.md). The combined stick already contains the menu package.
 
-Before release, pass the stock CFW Git checkout containing v0.12.4 and the previous app-only ZIPs to the host test.
+Before release, pass the stock CFW Git checkout containing v0.12.5 and the previous app-only ZIPs to the host test.
 
 ```sh
 python3 tests/usb.py /path/to/cic-plugin-framework "$STOCK" /path/to/earlier/*-app.zip
@@ -45,7 +45,7 @@ For a native display test, set `LVGL_LIB` to a host build of CFW's LVGL 8 librar
 - In Turbo, `app/src/stuttgart.inc` reuses rolling glyphs when every point matches at the rasterizer’s precision. `app/src/track_values.inc` caches M Track rail labels and boost digits, then applies the current opacity. Each face limits this extra glyph data to 2 MiB plus lookup tables and row buffers. The original drawing path handles cache allocation failures. Run `sh tests/load.sh` to compare both paths in metric and US units and check cleanup.
 - `app/assets` holds fonts and the M Track scanline cache. Run `python3 tools/assets.py > docs/assets.csv` after changing these files.
 - `app/live/provider.c` schedules one diagnostic job at a time. Only the worker queries CFW. Each visible tick snapshots time-limited readings. When the worker is free it draws the next image first, then runs a due diagnostic. While a query is pending the app thread prepares the next image. Only the app thread publishes to LVGL. A visibility change discards pending results from the previous view. The app never requests a VIN or writes a drive log.
-- `app/live/supplement.c` contains the optional voltage, fuel and exact-match MSS60 coolant readings. The displayed scale and lights remain visual presets, with no per-car shift-limit calibration.
+- `app/live/supplement.c` contains the supplemental profile registry, standard engine requests, voltage, fuel and MSS60 coolant checks. The displayed scale and lights remain visual presets, with no per-car shift-limit calibration.
 - Fuel and voltage have independent retry timers during engine discovery. KWP prefers an exact match. Only a known variant with one unambiguous profile at the nearest lower index on the same ECU can use a compatible match. Wildcards and UDS stay exact.
 - `app/live/bosch.c` provides alternate RPM, coolant and oil requests for positively identified N20 controllers. The normal profile runs first. Each alternate uses a separate worker job and a successful method stays selected for that channel. The app never selects a decoder by chassis code.
 - `app/live/diagnostics.c` reports connection, identification and read outcomes through CFW logging. See [missing readings](diagnostics.md) for the log export procedure.
@@ -54,9 +54,19 @@ For a native display test, set `LVGL_LIB` to a host build of CFW's LVGL 8 librar
 
 Run `sh tests/views.sh` with the SDK, Clang and zlib. Set `PREVIEWS` to an existing output directory to export 24 native 1280 × 480 PNGs. The test also covers all 384 combinations of theme, view and five independent unit choices. `app/src/views.inc` changes labels on a private copy of the selected scene. Needle positions, shift lights and temperature warnings use the original physical values. Settings are stored in `CFW_DATA/display.bin`.
 
-`sh tests/test.sh` checks the provider with synthetic ECU data, including the E70 N55 [MEVD17KW profile](https://github.com/josemalm32/cic-live-monitor/blob/4a17b4ca6ef362873eacf34f42a8b29d29266153/profiles/ef/MEVD17KW.profile). Optional signals require an exact match. Boost in bar is measured manifold pressure minus measured ambient pressure, divided by 1,000 when both are in hPa. A stale or missing input blanks boost. Intake temperature can remain available independently.
+`sh tests/test.sh` checks the provider with synthetic ECU data, including the E70 N55 [MEVD17KW profile](https://github.com/josemalm32/cic-live-monitor/blob/7dffd43ae2063d2e068143fa66140e3bbbebd8d2/profiles/ef/MEVD17KW.profile). Optional signals require an exact match. Boost in bar is measured intake or charge pressure minus measured ambient pressure, divided by 1,000 when both are in hPa. A stale or missing input blanks boost. Intake temperature can remain available independently.
 
 On MEVD17KW, RPM and intake temperature share a reply. After three valid individual reads, the provider tries a combined manifold, ambient and oil request. A rejected or malformed group returns to separate reads for that session. The default Standard view sends no extra requests. Enabling boost can slow RPM sampling. Short peaks can fall between replies. A session peak survives a view change and clears on reset or session loss.
+
+## Fullscreen startup
+
+CFW runs `start` before requesting fullscreen. This is where Sport Display loads preferences and creates the initial scene. LVGL setup stays in `open`. Fonts load on demand into their existing buffers. CFW opens the asset for each read, so the app reads up to 256 KiB at once and retains the short-read loop.
+
+[Startup markers](diagnostics.md#black-screen-on-launch) use elapsed milliseconds from process initialization. The first frame and first content logs separate queue wait, preparation (including lazy assets) and time from preparation to committing the frame to LVGL. A font read taking 20 ms or more has its own duration. The next visible tick after the first paint request shows that control returned to the app. There is no physical screen readback.
+
+Launch and resume use the same single-owner draw handoff as theme switches. If the worker already owns a draw, the app waits. The app requests a clean exit after eight seconds of uninterrupted waiting while visible, including later theme changes. Hidden time does not count. After the first completed incoming fade, the app invalidates the full canvas once to resubmit any regions missed during handoff. This does not reset the animation or take back focus from iDrive.
+
+With the SDK and native LVGL library, `sh tests/ui.sh` runs the startup fault cases in fresh processes before the controller suite. The cases simulate withheld jobs, late completion, a pending diagnostic, clock rollover, a missed early transfer and returning from a hidden screen. They cannot establish which fault a physical CIC experienced.
 
 ## Theme switches
 
@@ -64,38 +74,53 @@ The outgoing fade still runs for 1,600 ms and the incoming fade for 1,900 ms. Du
 
 If a replacement fails to open or reports a draw error during its fade, the app attempts to reopen the previous face once. The renderer releases any parent canvases left by an interrupted nested draw. Only one face owns the rendering buffers at a time.
 
-## F11 N47 diagnostic behavior
+## Engine readings and recovery
 
-The [F11 report](https://github.com/Metalheadache/bmw-cic-better-sport-display/issues/3) describes working RPM and temperatures with the other four readings missing. Simulated responses reproduced this combination. Actual vehicle data is still needed to confirm the cause.
+The app checks the primary controller and then the secondary controller through CFW. A manufacturer job requires a loaded profile at the correct address. Repeated failures back off independently. Loss of the diagnostic session drops the selected profile and its measurement permissions. The last confirmed identity can remain in Diagnostics for troubleshooting.
 
-- Voltage and fuel advance to the next existing measurement method on a [request-specific MOST error](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/include/cicfw/app.h#L101-L107). Losing the connection or service still triggers backoff.
-- For an exact UDS N47 match at address `12`, model 231 can supply a tagged big-endian speed as in [José’s decoder](https://github.com/josemalm32/cic-xdrive/blob/0a4e4a3f1e2c4fdfbec4321d73d36ad33f19215f/src/module.c#L109-L117). The app holds a valid tagged value for up to 1.5 seconds, enough to span a 1 Hz update. The [F11 packet report](https://github.com/josemalm32/cic-xdrive/issues/5#issuecomment-8106908670) covers a stationary 530d. A moving N47 still needs verification.
-- If that model is missing or expires, the N47 can request `22 F4 0D`. A new valid CIC speed takes precedence over a late reply. The N20-specific KWP requests remain restricted to MEVD174K.
-- Model 236 also accepts an exact tag followed by a 16- or 32-bit unsigned distance up to 2,000 km. This format is inferred from the CIC model envelope and [Sport Data’s range reads](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/a196d79e2231866cc4967f2f688041783137dd3f/src/plugin/sd_plugin_shim.c#L488-L535). The app requires a valid range message and never estimates range from fuel.
+- After the eligible profile methods fail, Sport Display can try [standard single-value requests](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/core/telemetry.c#L622-L649) at the primary DME. These are `22 F4 0C` for RPM, `22 F4 05` for coolant and `22 F4 5C` for oil. The app checks the service, identifier, length, freshness and range. A working backup can supply just one channel.
+- Two unsuccessful sweeps with an unrecognized primary ID allow standard requests while identification continues. If both ID services time out or explicitly report unsupported requests, a later bounded trial must obtain two valid standard RPM replies before showing RPM or requesting standard temperatures. [CFW can hold further requests after a timeout](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/src/diag/diagd.c#L309-L322). A silent controller may remain unreachable.
+- An exact profile may supply voltage after all three usual sources fail. A successful alternative is kept. Cluster fuel and voltage have independent retry timers. No speed or range reading authorizes a diagnostic job.
+- The profile parser restricts individual KWP F0 jobs to one measurement. Sport Display checks the exact returned width. A separate N55 path handles the explicitly grouped reply.
 
-## E84 diagnostic behavior
+### Supplements
 
-The [E84 report](https://github.com/josemalm32/cic-xdrive/issues/1) shows a model ID followed by a four-byte speed word. `app/live/road.c` recognizes the tagged binary event before the imported text decoder. Parked zero can span 1.5 seconds. A nonzero tagged event clears that zero immediately. The [reported moving values](https://github.com/josemalm32/cic-xdrive/issues/1#issuecomment-8143597683) do not establish a reliable scale. Existing six-byte values and UTF-16 inputs keep their own paths.
+The table in `app/live/supplement.c` ties each extra rule to the controller name, address, KWP variant and index. Keep these rules separate from imported definitions. When adding one, document the measurement and add good, wrong-identity, refused, malformed and stale cases to the provider tests.
 
-For an identified Bosch MEVD174K, the worker requests a speed value independently. It tries [Sport Data’s 22 F4 0D](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/core/telemetry.c#L656), then [MEVD174K IVKMH 5AB1](https://github.com/emdzej/ediabasx-docs-sgbd/blob/b644de8fbfbb4b207f57794e3c7894dc1dc58627/docs/sgbd/mevd174k.md#L14781) directly and via a single-value KWP block. The latter measurement is an unsigned word in 1/128 km/h. Vehicle support for each method needs confirmation. Samples expire after 750 ms. A successful method is reused after 200 ms. Three failed reads trigger a 30-second pause. No extra requests run while receiving tagged zero.
+- **S65 V8** uses MSS60 variant `4A5A`. The E60 profiles named `MS_S65*` describe the S85 V10. Keep those independent. The original [MSS60 part match](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/core/telemetry.c#L424-L430) enables coolant immediately. Our additional rule for 31- or 60-byte replies with a populated supplier and BCD part field requires the exact `4A5A/0000` identity and successful individual RPM and oil jobs before using [MSS60 coolant 5802](https://github.com/emdzej/ediabasx-docs-sgbd/blob/b644de8fbfbb4b207f57794e3c7894dc1dc58627/docs/sgbd/MSS60.md#L10414-L10453). This expansion has synthetic coverage. A standard oil response cannot enable it.
+- **N51/N52** with confirmed MSV80 and supplier byte `04` can use the packed oil field at offset 30 in a 47-byte `62 40 00` response if the normal oil job fails. The rule requires a complete response. Unavailable single-byte temperatures stay blank.
+- **N20** with confirmed MEVD174K can try the individual pressure requests `22 42 01` and `22 42 05` when the KWP measurement block is refused or times out. The [E84 measurement report](https://github.com/zhangdawei939/BMW_E84_CIC_sportData/blob/0c1bb8aa2947271891cc1e98c18ad74ad8de789f/docs/E84_SIGNAL_MAPPING.md#L14-L42) and the imported profile agree on scaling. Both pressures must be measured. No estimate substitutes for missing ambient pressure.
+- **DDE 6/7** profiles use the revised [cluster oil temperature definitions](https://github.com/josemalm32/cic-live-monitor/blob/v0.9.7/docs/CHANGELOG.md#L32-L36). If only the previous sensor responds, oil may be unavailable.
 
-If both protocols time out on both engine addresses, one bounded round of KWP and, if necessary, UDS group identification can prompt an immediate individual retry. A group reply alone never activates a decoder. [CFW 0.12.4](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/src/diag/moip.c#L419-L497) selects the route and may use a second session for other controllers. Sport Display logs an engine probe when one is available. A later individual identification determines the profile. See [diagnostic transport options](transport.md).
+## CIC speed and range
+
+Model 231 can supply speed even when the diagnostic connection is unavailable. The eight-byte tagged value uses tenths of a km/h, following [Live Monitor](https://github.com/josemalm32/cic-live-monitor/blob/v0.9.7/tests/test_place.c#L31-L38) and the E84 measurement report. The tag, packet size and range must match. Six-byte and UTF-16 messages retain their own formats. Tagged speed expires after 1.5 seconds. Confirmed UDS N47 units can request `22 F4 0D` on silence. A new valid CIC event takes precedence over an in-flight ECU response.
+
+Model 236 accepts an exact tag followed by a 16- or 32-bit unsigned distance up to 2,000 km. This format is inferred from the CIC model envelope and [Sport Data’s range reads](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/a196d79e2231866cc4967f2f688041783137dd3f/src/plugin/sd_plugin_shim.c#L488-L535). The app requires a valid range message and never estimates range from fuel.
+
+When a moving tagged event expires, an identified Bosch MEVD174K can request speed independently. It tries [Sport Data’s 22 F4 0D](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/core/telemetry.c#L656), then [MEVD174K IVKMH 5AB1](https://github.com/emdzej/ediabasx-docs-sgbd/blob/b644de8fbfbb4b207f57794e3c7894dc1dc58627/docs/sgbd/mevd174k.md#L14781) directly and via a single-value KWP block. The latter measurement is an unsigned word in 1/128 km/h. Vehicle support for each method needs confirmation. Samples expire after 750 ms. A successful method is reused after 200 ms. Three failed reads trigger a 30-second pause. No extra requests run while receiving tagged zero.
+
+If both protocols time out on both engine addresses, one bounded round of KWP and, if necessary, UDS group identification can prompt an immediate individual retry. A group reply alone never activates a decoder. [CFW 0.12.5](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/src/diag/moip.c#L419-L497) selects the route and may use a second session for other controllers. Sport Display logs an engine probe when one is available. A later individual identification determines the profile. See [diagnostic transport options](transport.md).
 
 ## Updating Live Monitor
 
 Profiles ship inside this app. A stock CFW update changes the shared service independently of those profiles. The app does not download code or change profiles at runtime.
 
 1. Review upstream changes and license notices. Check out the reviewed revision of [Live Monitor](https://github.com/josemalm32/cic-live-monitor) in a separate folder.
-2. Update `PIN` in [the importer](../tools/import_monitor.py) if changing versions. Run `python3 tools/import_monitor.py /path/to/cic-live-monitor`. It reads tracked blobs at the exact revision and rebuilds the [profile table](profiles.md).
-3. Review any changes in identity matching, profile syntax, signal numbering, diagnostic rules and counts. The importer and tests intentionally flag coverage changes. Preserve the notices and update the licensing inventory.
+2. When changing versions, update `VERSION` and `PIN` in [the importer](../tools/import_monitor.py). Run `python3 tools/import_monitor.py /path/to/cic-live-monitor`. The importer stages the matching headers, definitions, parser, jobs and [profile table](profiles.md) from the pinned commit. It runs [host checks](../tests/profile_import.c) with `cc` or `HOST_CC` before replacing files. The legacy speed decoder stays separate.
+3. Review any changes in identity matching, profile syntax, signal numbering, diagnostic rules and counts. Run `python3 tools/import_monitor.py --check /path/to/cic-live-monitor` to verify the generated files without replacing them. Preserve the notices and update the licensing inventory.
 4. Run the tests and rebuild the USB packages with a new version in [plugin.ini](../app/plugin.ini).
 
 The original runtime and Live Monitor both carry PolyForm Noncommercial 1.0.0. Review changes to the upstream license before accepting an import.
+
+## Settings diagnostics
+
+[`live_status()`](../app/live/status.h) reads an app-thread snapshot. Only current-session completions and existing CIC events supply the fields. [Diagnostics](diagnostics.md) compares the visible fields twice a second and invalidates changed cells. Holding the page freezes the displayed values while polling continues. The page sends no additional diagnostic requests. See [transport limits](transport.md).
 
 ## Release checks
 
 Run `python3 tests/docs.py` to check the two README files, local links, graphics inventory and performance figures. Set `SANITIZE=1` when running the native tests to enable AddressSanitizer. The decoder suite also enables UndefinedBehaviorSanitizer. The checks use synthetic ECU replies, including malformed replies and an unavailable car. The display test holds one diagnostic for four seconds, delays worker dispatch and completion separately, and exercises a rejected job and a failed theme load. Run `sh tests/load.sh` to check cleanup after interrupted canvas and font loads.
 
-Run `sh tests/dispatch.sh /path/to/cic-plugin-framework` with the stock 0.12.4 checkout to test worker handoff on two threads. Set `TSAN=1` for ThreadSanitizer. The test uses the stock host queue and lock, with numbered draws to detect dropped, repeated or reordered work.
+Run `sh tests/dispatch.sh /path/to/cic-plugin-framework` with the stock 0.12.5 checkout to test worker handoff on two threads. Set `TSAN=1` for ThreadSanitizer. The test uses the stock host queue and lock, with numbered draws to detect dropped, repeated or reordered work.
 
 The optional `Sport-Display-0.2.4-traces.zip` contains numerical traces and reference counts in `standard` and `turbo`. Run `python3 tools/measure.py` with each directory as its argument to reproduce the [two tables](performance.md). To package the original lab traces use `python3 tools/traces.py /path/to/raw-traces`. These tools audit the recorded rendering runs. Generating new instruction traces requires the separate emulator lab.

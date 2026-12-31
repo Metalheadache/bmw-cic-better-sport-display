@@ -2,11 +2,11 @@
 #define N57_CORE_H
 #include <stddef.h>
 #include <stdint.h>
-#define N57_VERSION "0.9.1"
+#define N57_VERSION "0.9.7"
 #define N57_HISTORY 301
 #define N57_PAGES 5
 #define N57_LAYOUTS 4 /* Driving page: gauges, digital, bars, minimal */
-#define N57_SETTINGS_ITEMS 11
+#define N57_SETTINGS_ITEMS 12
 #define N57_WIRE_MAX 192
 enum N57Signal {
  N57_RPM, N57_COOLANT, N57_OIL, N57_MAP, N57_BARO, N57_TORQUE,
@@ -17,7 +17,9 @@ enum N57Signal {
  N57_IGNITION, N57_LAMBDA1, N57_LAMBDA2, N57_THROTTLE, N57_WASTEGATE, N57_FUEL_LOW,
  N57_BOOST, N57_POWER,
  /* CSV export only: never on screen, read only while logging. */
- N57_DPF_DIFF_FLT, N57_DPF_DIFF_RAW, N57_SIGNALS
+ N57_DPF_DIFF_FLT, N57_DPF_DIFF_RAW,
+ /* On screen like the first ones. Last, so that the numbers in logs, settings and profiles stay. */
+ N57_BATTERY, N57_SIGNALS
 };
 typedef unsigned long long N57Mask; /* one bit per signal: more than 32 signals */
 #define N57_BIT(id) ((N57Mask)1<<(id))
@@ -29,11 +31,19 @@ typedef unsigned long long N57Mask; /* one bit per signal: more than 32 signals 
 #define N57_TABS 9        /* most pages of the graphic view: 8 of the user and Settings */
 #define N57_USER_LIST 32u /* page number of the first list of the user; his graphic pages start at N57_PAGES */
 #define N57_ENGINE_MASK (N57_BIT(N57_MAP)|N57_RANGE(N57_BOOST_TARGET,N57_EGT)|N57_RANGE(N57_PEDAL,N57_IGNITION))
-#define N57_EXPORT_MASK N57_RANGE(N57_DPF_DIFF_FLT,N57_SIGNALS)
+#define N57_EXPORT_MASK N57_RANGE(N57_DPF_DIFF_FLT,N57_BATTERY)
 /* Signals a profile may read: measured values and export-only channels, not derived ones. */
 #define N57_READABLE(id) ((id)<N57_BOOST || ((id)>=N57_DPF_DIFF_FLT && (id)<N57_SIGNALS))
 #define N57_PETROL_MASK N57_RANGE(N57_IGNITION,N57_BOOST) /* shown on the DPF page slot */
-#define N57_READ_MASK (N57_BIT(N57_BOOST)-1u) /* derived signals are never read */
+#define N57_LIVE(id) ((id)<N57_BOOST || (id)==N57_BATTERY) /* read from the ECU for the screen */
+#define N57_READ_MASK ((N57_BIT(N57_BOOST)-1u)|N57_BIT(N57_BATTERY)) /* derived signals are never read */
+/* Units on screen. Samples, limits, the CSV log and the screens file are always in those of n57_definition. */
+enum N57Units { N57_UNITS_CAR, N57_UNITS_METRIC, N57_UNITS_US, N57_UNITS_MODES };
+enum N57PowerUnit { N57_POWER_KW, N57_POWER_CV, N57_POWER_HP, N57_POWER_UNITS };
+#define N57_CAR_F 1u     /* what the settings of the car ask for; none of them = C, bar, km */
+#define N57_CAR_KPA 2u
+#define N57_CAR_PSI 4u
+#define N57_CAR_MILES 8u
 enum N57Quality { N57_MISSING, N57_VALID, N57_REJECTED };
 enum N57Source { N57_DIAG=1, N57_CIC=2, N57_DEMO=3 };
 enum N57Page { N57_DRIVE, N57_ENGINE, N57_DPF, N57_CHARTS, N57_SETTINGS };
@@ -53,7 +63,8 @@ typedef struct {
  unsigned secondary;
  unsigned moved; /* Settings is in front only because the ECU was lost: back to the values when it answers */
  unsigned history_head, history_count, page, selected, detail, demo;
- unsigned favorites[3], favorite_slot, units_cv, logging, log_error, layout;
+ unsigned units, car_units; /* enum N57Units, N57_CAR_* */
+ unsigned favorites[3], favorite_slot, power, logging, log_error, layout;
  double limits[3]; /* Personal upper limits: coolant C, oil C, relative boost bar. 0=off. */
  uint32_t history_stamp;
  double peaks[N57_SIGNALS];
@@ -92,6 +103,11 @@ int n57_wire_sample(char *out, size_t cap, unsigned id, const N57Sample *s);
 /* Packets that carry values: S one, P RPM and torque of the same reply, X value lost. */
 int n57_wire_is_value(const char *wire);
 int n57_wire_read(N57Model *m, const char *wire, size_t bytes);
+/* A value in the units on screen, and back. */
+double n57_convert(const N57Model *m, unsigned id, double value);
+int n57_decimals(const N57Model *m, unsigned id);
+/* Ends of a scale, given in the units of the definition: to those on screen, round when they are other ones. */
+void n57_scale(const N57Model *m, unsigned id, float *min, float *max);
 double n57_display_value(const N57Model *m, unsigned id);
 const char *n57_display_unit(const N57Model *m, unsigned id);
 unsigned n57_alert(const N57Model *m,uint32_t now);

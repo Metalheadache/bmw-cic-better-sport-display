@@ -49,12 +49,14 @@ static int network_hint(const CfwCarReply *r) {
     return hint;
 }
 
-int sport_route(LogState *state) {
+int sport_route(LogState *state, Observation *event) {
     CfwCarReply r = {0};
     int rc = cfw_car_ready(&r);
+    *event=(Observation){.type=OBS_ROUTE,.rc=rc,.nrc=r.nrc};
     if (rc) {
         static const char *const names[]={"unreported","unknown","off","on"};
         unsigned hint = r.nrc>=CFW_CAR_OPEN ? network_hint(&r) : 0;
+        event->info.route.network=hint;
         if (sport_log_due(state,0x10000u+(hint<<8)+r.nrc,1))
             cfw_log("Sport Display: connection=%s rc=%d reason=%02X network=%s",
                     sport_failure(rc,r.nrc),rc,r.nrc,names[hint]);
@@ -71,6 +73,8 @@ int sport_route(LogState *state) {
         if (e==0x12) break;
     }
     if (tester>=0) {
+        event->info.route.tester=(unsigned)tester;
+        event->info.route.responder=(unsigned)ecu;
         if (sport_log_due(state,(unsigned)(tester*256+ecu),0))
             cfw_log("Sport Display: connection=open probe-tester=%02X responder=%02X",
                     (unsigned)tester,(unsigned)ecu);
@@ -84,15 +88,30 @@ int sport_query(unsigned target, const CfwCarStep *steps, unsigned count, unsign
     unsigned req = 0;
     for (unsigned i=0; i<last->size && i<3; ++i) req = req*256u+last->bytes[i];
     int rc = cfw_car_query(target,steps,count,0,timeout,r);
-    *report = (ReadReport){target,req,r->size,r->nrc,rc};
+    *report = (ReadReport){target,req,r->size,r->nrc,rc,0};
+    /* CFW returns the last step's answer or an earlier negative response.
+       An echoed service distinguishes block setup from reading the block.
+       A timeout, cached reply or unmatched service cannot locate a step. */
+    if (rc==1 && !r->cached && r->size==3 && r->bytes[0]==0x7f &&
+        r->nrc && r->nrc!=0x78 && r->bytes[2]==r->nrc) {
+        unsigned service=r->bytes[1];
+        for (unsigned i=0;i<count;++i) {
+            if (!steps[i].size || steps[i].bytes[0]!=service) continue;
+            if ((i+1<count && service==0x2c) ||
+                (i+1==count && (service==0x21 || service==0x22)))
+                report->service=service;
+        }
+    }
     return rc || r->cached || r->nrc || r->size > sizeof r->bytes;
 }
 
 void sport_log_read(LogState *state, const char *channel, const char *source,
                     const ReadReport *r, int ok) {
-    unsigned key = ok ? 1u : ((unsigned)(r->rc+3)<<8) | r->nrc;
+    unsigned key = ok ? 1u : (r->service<<16) | ((unsigned)(r->rc+3)<<8) | r->nrc;
     if (!sport_log_due(state,key,!ok)) return;
-    cfw_log("Sport Display: %s %s target=%02X request=%X result=%s rc=%d nrc=%02X bytes=%u",
+    const char *stage=r->service==0x2c ? "setup" : r->service ? "read" : "unknown";
+    cfw_log("Sport Display: %s %s target=%02X request=%X result=%s rc=%d nrc=%02X bytes=%u negative-stage=%s service=%02X",
             channel,source,r->target,r->request,ok ? "ok" : sport_failure(r->rc,r->nrc),
-            r->rc,r->nrc,(r->rc==0 || r->rc==1) ? r->size : 0u);
+            r->rc,r->nrc,(r->rc==0 || r->rc==1) ? r->size : 0u,
+            r->rc==1 ? stage : "-",r->service);
 }

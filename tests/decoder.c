@@ -177,14 +177,14 @@ static void f11_start(unsigned id,unsigned reason){
     live_visible(1);
 }
 static void f11(void){
-    const uint8_t moving[]={0,0,0,231,0,0,0,50}, idle[]={0,0,0,231,0,0,0,0};
+    const uint8_t moving[]={0,0,0,231,0,0,1,244}, idle[]={0,0,0,231,0,0,0,0};
     const uint8_t range[]={0,0,0,236,0,0,1,154};
     now=0xfffffe00u;
     f11_start(0x0f17b4,CFW_CAR_MOST);
     for(unsigned i=0;i<60;++i){
         live_data(231,moving,8);
         if(!(i%5))live_data(236,range,8);
-        if(!i){live_snapshot(&snap);assert(!snap.item[SPEED].valid);}
+        if(!i){live_snapshot(&snap);expect(SPEED,50);}
         run(50);expect(SPEED,50);expect(RANGE,410);
     }
     assert(failures==2 && alternatives>40 && speed_reads==0);

@@ -14,9 +14,13 @@ typedef struct {
     Snapshot input;
     double dt, in, out;
     int count, first, busy, ready, failed;
+    /* Optional launch timing follows the snapshot's ownership. The app
+       reads it only after completion, never from a running worker. */
+    int trace;
+    uint32_t queued_at,draw_at,done_at;
     /* Only the app thread touches dispatch. The short lock protects
        unclaimed while the queued callback and the app race to claim it. */
-    enum { NO_SWITCH_JOB, SWITCH_JOB, SWITCH_TAKEN } dispatch;
+    enum { NO_DRAW_JOB, DRAW_QUEUED, DRAW_TAKEN } dispatch;
     int unclaimed;
 } Display;
 /* The isolated app owns one opaque LVGL screen in stock direct mode.
@@ -45,54 +49,56 @@ static lv_obj_t *connect_display(Display *q){
 }
 static void prepare(void *arg){
     Display *q=arg;
+    if(q->trace)q->draw_at=cfw_time_ms();
     q->failed=!frame_snapshot(&q->input,q->dt,q->in,q->out,q->first,1);
     if(!q->failed){
         q->count=q->first ? display_initial_damage(q->changes,pixels()) :
             display_damage_retained(q->changes,pixels(),q->front,display_damage_mask());
     }
+    if(q->trace)q->done_at=cfw_time_ms();
 }
 static void prepared(void *arg){
     Display *q=arg;
     q->busy=0;
     q->ready=1;
 }
-/* Keep the normal worker schedule on a switch. If it hasn't started
+/* Keep the normal worker schedule on launch, resume and switches. If it hasn't started
    by the next tick, the app may draw that same snapshot. A worker that
    already owns the renderer is never interrupted. No drawing under lock. */
-static int claim_switch(Display *q){
+static int claim_draw(Display *q){
     cfw_lock();
     int won=q->unclaimed;
     q->unclaimed=0;
     cfw_unlock();
     return won;
 }
-static void switch_draw(void *arg){
-    if(claim_switch(arg))prepare(arg);
+static void queued_draw(void *arg){
+    if(claim_draw(arg))prepare(arg);
 }
-static void switch_done(void *arg){
+static void queued_draw_done(void *arg){
     Display *q=arg;
-    if(q->dispatch==SWITCH_JOB)prepared(q);
-    q->dispatch=NO_SWITCH_JOB;
+    if(q->dispatch==DRAW_QUEUED)prepared(q);
+    q->dispatch=NO_DRAW_JOB;
 }
 static void recover_queued_draw(Display *q){
-    if(q->dispatch!=SWITCH_JOB || !claim_switch(q))return;
-    q->dispatch=SWITCH_TAKEN;
+    if(q->dispatch!=DRAW_QUEUED || !claim_draw(q))return;
+    q->dispatch=DRAW_TAKEN;
     prepare(q);
     prepared(q);
 }
 static void schedule_frame(Display *q,const Snapshot *s,double dt,double in,double out,
-                           int first,int worker_available,int switching){
+                           int first,int worker_available,int recoverable){
     q->input=*s;
     q->dt=dt;q->in=in;q->out=out;q->first=first;
     q->busy=1;
     /* After a takeover the old callback must retire before this slot
        can be reused. Until then the app can continue rendering inline. */
-    if(worker_available && q->dispatch==NO_SWITCH_JOB){
-        if(switching){
-            q->dispatch=SWITCH_JOB;
+    if(worker_available && q->dispatch==NO_DRAW_JOB){
+        if(recoverable){
+            q->dispatch=DRAW_QUEUED;
             q->unclaimed=1;
-            if(!cfw_job(switch_draw,switch_done,q))return;
-            q->dispatch=NO_SWITCH_JOB;
+            if(!cfw_job(queued_draw,queued_draw_done,q))return;
+            q->dispatch=NO_DRAW_JOB;
         }else if(!cfw_job(prepare,prepared,q))return;
     }
     /* Never queue a frame behind a blocking diagnostic query. If the queue

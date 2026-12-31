@@ -3,10 +3,64 @@
 #include "supplement.h"
 #include <string.h>
 
-int sport_mss60(const CfwCarReply *id) {
-    const unsigned char *b = id->bytes;
-    return id->size == 31 && b[18] == 0x56 && b[0] == 0x5a && b[1] == 0x80 &&
-           !memcmp(b+4,"\x07\x85\x43\x17",4) && !memcmp(b+10,"\0\0\x4a\x5a",4);
+/* Versioned with the live profile table. Each rule is specific to an
+   address, named decoder, KWP variant and index. Zero supplier means any
+   populated supplier, subject to additional measurement proof. */
+static const struct {
+    const char *name;
+    unsigned address, variant, index, supplier;
+    ExtraRule rule;
+} supplements[] = {
+    {"MSS60",0x12,0x4a5a,0,0,MSS60_CONFIRM},
+    {"MSV80",0x12,0x4d57,0,4,MSV80_PACKED},
+    {"MSV80",0x12,0x3637,0,4,MSV80_PACKED}
+};
+
+ExtraRule sport_extra(const char *name, unsigned target, const CfwCarReply *id) {
+    if (!name || !id || id->cached || id->nrc || (id->size!=31 && id->size!=60))
+        return EXTRA_NONE;
+    const uint8_t *b=id->bytes;
+    if (b[0]!=0x5a || b[1]!=0x80 || !b[18] || b[18]==0xff) return EXTRA_NONE;
+    for (unsigned i=0; i<sizeof supplements/sizeof *supplements; ++i) {
+        if (target!=supplements[i].address || strcmp(name,supplements[i].name) ||
+            b[12]*256u+b[13]!=supplements[i].variant ||
+            b[10]*256u+b[11]!=supplements[i].index ||
+            (supplements[i].supplier && b[18]!=supplements[i].supplier)) continue;
+        if (supplements[i].rule==MSS60_CONFIRM) {
+            if (id->size==31 && b[18]==0x56 && !memcmp(b+4,"\x07\x85\x43\x17",4))
+                return MSS60_COOLANT;
+            /* Only consider populated BCD part fields. Never export the ID. */
+            unsigned nonzero=0;
+            for (unsigned j=4; j<8; ++j) {
+                if ((b[j]&15)>9 || b[j]>>4>9) return EXTRA_NONE;
+                nonzero|=b[j];
+            }
+            if (!nonzero) return EXTRA_NONE;
+        }
+        return supplements[i].rule;
+    }
+    return EXTRA_NONE;
+}
+
+/* Standard single-value 22 F4 requests from Sport Data's vendor-independent
+   set. Never substitute a manufacturer block when the identity is unknown. */
+int sport_standard(Signal signal, double *value, ReadReport *report) {
+    if (signal!=RPM && signal!=CLT && signal!=OIL) return 0;
+    const uint8_t q[]={0x22,0xf4,signal==RPM ? 0x0c : signal==CLT ? 5 : 0x5c};
+    const CfwCarStep step={q,sizeof q};
+    CfwCarReply r={0};
+    if (sport_query(0x12,&step,1,300,&r,report) || r.size!=(signal==RPM ? 5u : 4u) ||
+        r.bytes[0]!=0x62 || r.bytes[1]!=q[1] || r.bytes[2]!=q[2]) return 0;
+    double v;
+    if (signal==RPM) {
+        v=(r.bytes[3]*256u+r.bytes[4])/4.0;
+        if (v>9000) return 0;
+    } else {
+        v=(int)r.bytes[3]-40;
+        if (v>(signal==CLT ? 150 : 180)) return 0;
+    }
+    *value=v;
+    return 1;
 }
 
 typedef struct {

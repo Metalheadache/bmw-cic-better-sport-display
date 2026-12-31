@@ -20,6 +20,7 @@ int cfw_file_write(int where,const char *key,const void *buf,uint32_t bytes){
     return 0;
 }
 int fail_font_once;
+unsigned font_reads;
 long cfw_file_size(int where,const char *key){
     if(!where)return strcmp(key,"display.bin") ? -1 : options_bytes;
     if(fail_font_once && strstr(key,".ttf")){fail_font_once=0;return -1;}
@@ -35,6 +36,7 @@ long cfw_file_read(int where,const char *key,uint32_t pos,void *buf,uint32_t byt
     }
     if(!strcmp(key,"rails.bin") && getenv("TEST_MISSING_CACHE"))return -1;
     FILE *f=font(key);if(!f||where!=1)return -1;
+    if(strstr(key,".ttf"))++font_reads;
     fseek(f,pos,SEEK_SET);long n=fread(buf,1,bytes,f);fclose(f);
     if(!strcmp(key,"rails.bin") && pos==0 && n>0){
         if(getenv("TEST_BROKEN_CACHE"))((unsigned char *)buf)[0]^=1;

@@ -62,6 +62,8 @@ static void pref_dial(lv_draw_ctx_t *ctx){
 static int pref_row_midpoint(unsigned i){
     return 48+i*51+(i>=SPEED?9:0)+(i>=CAPTURE?9:0)+(i>=APPLY?12:0);
 }
+static void redraw_menu(int x,int y,int w,int h);
+#include "status_view.h"
 static void draw_settings(lv_event_t *event){
     static const char *const names[PREF_COUNT]={
         "Unit preset","Speed","Distance","Temperature","Fuel volume",
@@ -76,7 +78,17 @@ static void draw_settings(lv_event_t *event){
     };
     lv_draw_ctx_t *ctx=lv_event_get_draw_ctx(event);
     const lv_area_t *clip=ctx->clip_area;
+    if(prefs.diagnostics){
+        draw_diagnostics(ctx);
+        return;
+    }
     if(clip->x1<430 && clip->y1<330)pref_dial(ctx);
+    if(clip->x1<308 && clip->y1<342 && clip->y2>=306){
+        pref_caption(ctx,116,323,168,"Diagnostics",&lv_font_montserrat_20,0,LV_TEXT_ALIGN_CENTER,PREF_SECONDARY);
+        pref_line(ctx,272,323,293,323,2,PREF_HIGHLIGHT);
+        pref_line(ctx,286,316,293,323,2,PREF_HIGHLIGHT);
+        pref_line(ctx,293,323,286,330,2,PREF_HIGHLIGHT);
+    }
     const char *hints[PREF_COUNT]={
         (v&UNIT_US)==UNIT_US ? "Press for metric units":"Press for US units",
         v&UNIT_MPH ? "Press for km/h":"Press for mph",
@@ -140,7 +152,13 @@ static void redraw_selection(unsigned i){
 }
 static void paint_preferences(lv_obj_t *screen){
     static unsigned last_row,last_edit;
-    static int last_saving,last_error;
+    static int last_saving,last_error,last_page;
+    if(prefs.diagnostics && prefs.panel){
+        update_diagnostics(!last_page);
+        last_page=1;
+        prefs.dirty=0;
+        return;
+    }
     if(!prefs.dirty && prefs.panel)return;
     if(!prefs.panel){
         prefs.panel=lv_obj_create(screen);
@@ -150,6 +168,8 @@ static void paint_preferences(lv_obj_t *screen){
         lv_obj_set_style_bg_color(prefs.panel,lv_color_hex(PREF_BG),0);
         lv_obj_set_style_bg_opa(prefs.panel,LV_OPA_COVER,0);
         lv_obj_add_event_cb(prefs.panel,draw_settings,LV_EVENT_DRAW_MAIN,NULL);
+    }else if(last_page){
+        lv_obj_invalidate(prefs.panel);
     }else{
         if(last_row!=prefs.row){
             redraw_selection(last_row);
@@ -162,6 +182,7 @@ static void paint_preferences(lv_obj_t *screen){
             redraw_menu(840,pref_row_midpoint(APPLY)-20,320,40);
         redraw_menu(0,364,430,40);
     }
+    last_page=0;
     last_row=prefs.row;
     last_edit=prefs.edit;
     last_saving=prefs.saving;

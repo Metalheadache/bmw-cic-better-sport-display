@@ -26,6 +26,14 @@ static void check(N57Response reply, unsigned address, const char *name,
 }
 
 int main(void) {
+    /* The S65 V8 and the S85 V10 have similarly named, distinct DMEs. */
+    check(kwp(0x4a5a, 0), 0x12, "MSS60", 0, 0);
+    check(kwp(0x4a5a, 2), 0x12, "MSS60", 0, 1);
+    check(kwp(0x4a5a, 0), 0x13, NULL, 0, 0);
+    check(kwp(0x4a59, 0), 0x12, "MS_S65", 0, 0);
+    check(kwp(0x4a59, 1), 0x12, "MS_S65_2", 1, 0);
+    check(kwp(0x4a59, 2), 0x12, "MS_S65_3", 2, 0);
+
     /* The two E84 N20 variants share an index. Older revisions must not
        select a future definition, and the fallback cannot cross banks. */
     const unsigned variants[] = {0x3233, 0x5a4a};

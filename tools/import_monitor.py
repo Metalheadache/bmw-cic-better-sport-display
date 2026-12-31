@@ -1,20 +1,44 @@
-"""Refresh the vendored decoder from a clean, pinned Live Monitor checkout."""
+"""Stage and test the decoder from a pinned Live Monitor checkout."""
+import argparse
+import os
 from pathlib import Path
 import subprocess
-import sys
+import tempfile
 from coverage_table import render
 
-PIN = "4a17b4ca6ef362873eacf34f42a8b29d29266153"
+VERSION = "0.9.7"
+PIN = "7dffd43ae2063d2e068143fa66140e3bbbebd8d2"
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "app/live"
 CREDIT = "/* Adapted from josemalm32/cic-live-monitor, see licenses/Live-Monitor-NOTICE.txt. */\n"
 
 
-def main(source):
+def stage(bundle, check):
+    """Reject incompatible headers, profiles and definitions before updating any file."""
+    with tempfile.TemporaryDirectory(dir=ROOT) as folder:
+        tmp = Path(folder)
+        for name, text in bundle.items():
+            path = tmp / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        exe = tmp / "profile_import"
+        live = tmp / "app/live"
+        subprocess.run([os.environ.get("HOST_CC", "cc"), "-std=gnu99", "-iquote", tmp / "app",
+                        ROOT / "tests/profile_import.c", live / "profile.c", live / "definitions.c",
+                        live / "jobs.c", "-lm", "-o", exe], check=True)
+        subprocess.run([exe], check=True, cwd=tmp)
+        changes = [name for name in bundle if not (ROOT / name).is_file()
+                   or (ROOT / name).read_bytes() != (tmp / name).read_bytes()]
+        if check and changes:
+            raise SystemExit("Stale Live Monitor files: " + ", ".join(changes))
+        for name in changes:
+            (tmp / name).replace(ROOT / name)
+
+
+def main(source, check=False):
     def git(*args):
         return subprocess.check_output(["git", "-C", source, *args])
     if git("rev-parse", "HEAD").decode().strip() != PIN:
-        raise SystemExit("Expected Live Monitor v0.9.1 at " + PIN)
+        raise SystemExit(f"Expected Live Monitor v{VERSION} at {PIN}")
 
     def read(name):
         return git("show", PIN + ":" + name).decode()
@@ -25,7 +49,16 @@ def main(source):
         return text[i:text.index(end, i)]
 
     files = {name: read("include/" + name) for name in ("n57/diag.h", "n57/core.h")}
-    files["profile.c"] = read("src/profile.c")
+    if f'#define N57_VERSION "{VERSION}"' not in files["n57/core.h"].splitlines():
+        raise ValueError("The header version does not match the selected Live Monitor release")
+    if read("LICENSE.md") != (ROOT / "LICENSE.md").read_text():
+        raise ValueError("Review changed upstream license before importing")
+    # The upstream unsigned 'seen' loses signal bits 32 and above, including battery.
+    parser = read("src/profile.c")
+    seen = "unsigned fields=0,seen=0;"
+    if parser.count(seen) != 1:
+        raise ValueError("Review the profile signal mask before updating the parser")
+    files["profile.c"] = CREDIT + parser.replace(seen, "unsigned fields=0;N57Mask seen=0;")
     files["profiles/ef.inc"] = read("profiles/ef.inc")
     engine = extract("engine.h", "typedef struct", "static void engine_ident_profile")
     marker = " if(best || !kwp)return best;"
@@ -43,16 +76,16 @@ static inline int engine_used_fallback(const EngineDef *e,const N57Response *r)
     files["definitions.c"] = header + extract("core.c", "const N57Definition n57_definition", "\n};") + "\n};\n"
     files["jobs.c"] = header + "#include <string.h>\n" + extract(
         "transport.c", "/* Reply size used by a direct read", "enum {ALONE,").rstrip() + "\n"
-    files["speed.c"] = CREDIT + "#include <stdio.h>\n" + extract(
-        "place.c", "/* The text of a string Parcel", "static int whole") + extract(
-        "place.c", "int n57_place_speed", "int n57_place_read")
-    table = render(read, files["profiles/ef.inc"])
-    (ROOT / "docs/profiles.md").write_text(table)
-    for name, text in files.items():
-        (OUT / name).write_text(text)
-    (ROOT / "licenses/Live-Monitor-NOTICE.txt").write_text(read("NOTICE.md"))
-    (ROOT / "LICENSE.md").write_text(read("LICENSE.md"))
+    # The legacy text speed decoder is maintained separately from engine profiles.
+    bundle = {"app/live/" + name: text for name, text in files.items()}
+    bundle["docs/profiles.md"] = render(read, files["profiles/ef.inc"], VERSION, PIN)
+    bundle["licenses/Live-Monitor-NOTICE.txt"] = read("NOTICE.md")
+    stage(bundle, check)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("source", type=Path)
+    cli.add_argument("--check", action="store_true", help="validate without replacing files")
+    args = cli.parse_args()
+    main(args.source, args.check)

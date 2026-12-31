@@ -13,6 +13,7 @@
 enum { FRAMES = 150000 };
 static pthread_t app_thread;
 static atomic_int draws, inside, last, worker;
+uint32_t cfw_time_ms(void){return 0;}
 
 int frame_snapshot(const Snapshot *s, double dt, double in, double out, int reset, int paint){
     assert(!atomic_exchange(&inside,1));
@@ -54,7 +55,7 @@ int main(void){
         if(i%3!=0)finish_jobs();
         assert(!q.ready);
     }
-    while(q.dispatch!=NO_SWITCH_JOB){finish_jobs();sched_yield();}
+    while(q.dispatch!=NO_DRAW_JOB){finish_jobs();sched_yield();}
     assert(!q.ready && !q.busy && atomic_load(&draws)==FRAMES);
     pthread_mutex_lock(&job_lock);
     assert(job_done==job_end && job_run==job_done);

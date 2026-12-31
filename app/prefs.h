@@ -11,6 +11,7 @@ static const char pref_file[]="display.bin";
 static struct {
     unsigned saved, edit, row;
     int open, saving, error, dirty, applied;
+    int diagnostics, held;
     lv_obj_t *panel;
 } prefs;
 typedef struct { unsigned flags; int failed; } SavePrefs;
@@ -44,15 +45,29 @@ static void stored_preferences(void *arg){
 }
 static void start_preferences(void){
     prefs.open=prefs.dirty=1;
+    prefs.diagnostics=prefs.held=0;
     prefs.error=0;
     prefs.row=PRESET;
     prefs.edit=prefs.saved;
 }
 static void preferences_key(const CicFwKeyEventV1 *e){
     if(prefs.saving)return;
+    /* Keep all eight rows, the selection and pending edits. Holding the
+       screen still for a photo never pauses the diagnostic worker. */
+    if(prefs.diagnostics){
+        if(e->key==CICFW_KEY_LEFT || e->key==CICFW_KEY_BACK)
+            prefs.diagnostics=prefs.held=0;
+        else if(e->key==CICFW_KEY_PUSH)prefs.held=!prefs.held;
+        else return;
+        prefs.dirty=1;
+        return;
+    }
     unsigned n=e->steps ? e->steps%PREF_COUNT : 1u;
     static const unsigned toggles[]={0,UNIT_MPH,UNIT_MILES,UNIT_F,UNIT_GAL,UNIT_PSI,CAPTURE_ALL};
     switch(e->key){
+    case CICFW_KEY_RIGHT:
+        prefs.diagnostics=1;
+        break;
     case CICFW_KEY_BACK:
         prefs.open=0;
         return;
@@ -88,6 +103,7 @@ static void preferences_key(const CicFwKeyEventV1 *e){
 #include "prefs_view.h"
 static void dismiss_preferences(void){
     prefs.open=0;
+    prefs.diagnostics=prefs.held=0;
     if(prefs.panel){
         lv_obj_del(prefs.panel);
         prefs.panel=NULL;

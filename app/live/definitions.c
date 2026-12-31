@@ -18,5 +18,6 @@ const N57Definition n57_definition[N57_SIGNALS] = {
  {"Lambda banco 2","",0,16,2000}, {"Mariposa","%",-5,110,2000},
  {"Wastegate","%",0,100,2000}, {"Baja presion gasolina","bar",0,12,2000},
  {"Turbo relativo","bar",-1,4,2000}, {"Potencia estimada","kW",-200,600,2000},
- {"Diferencial DPF filtrado","hPa",-20,1000,15000}, {"Diferencial DPF sin corregir","hPa",-20,1000,15000}
+ {"Diferencial DPF filtrado","hPa",-20,1000,15000}, {"Diferencial DPF sin corregir","hPa",-20,1000,15000},
+ {"Bateria","V",0,30,15000}
 };

@@ -4,7 +4,7 @@ import json
 import re
 
 
-def render(read, compiled):
+def render(read, compiled, version, pin):
     inventory = {row["ecu"]: row for row in json.loads(read("profiles/ef/coverage.json"))}
     matches = re.findall(r'\{0x(1[23]),([01]),0x([0-9a-f]+),"([^"]+)","([^"]+)",[01],"([^"]*)",ef_', compiled)
     groups = defaultdict(list)
@@ -17,6 +17,11 @@ def render(read, compiled):
                (variant == "*" or i["variant"] == variant)]
         if not ids:
             raise ValueError("No inventory row for " + name)
+        # "MS S65" is part of the V10 controller name. Its engine is the S85.
+        if name in {"MS_S65", "MS_S65_2", "MS_S65_3"}:
+            if variant != "4A59" or not all("10 Zylinder S85" in i["name"] for i in ids):
+                raise ValueError("Review the S85 label for " + name)
+            family = "S85"
         code = index.upper().zfill(4 if int(kwp) else 6)
         if variant != "*":
             code = variant + "/" + code
@@ -37,12 +42,16 @@ def render(read, compiled):
         "The app tries the primary address first. It only checks the secondary address if no usable primary match is found. It never combines two banks.",
         "",
         "应用优先匹配主控，仅在未找到可用主控配置时尝试副控，不合并两侧数据。",
+        "",
+        "The S65 V8 uses MSS60. The similarly named MS_S65 controllers belong to the S85 V10.",
+        "",
+        "S65 V8 使用 MSS60。名称相似的 MS_S65 系列控制器用于 S85 V10。",
     ]
     active = set()
     for address, title in [("12", "Primary · 主控"), ("13", "Secondary · 副控")]:
         lines += ["", f"## {title} · 0x{address}", "",
-                  "| ECU | Family 引擎 | Examples 底盘示例 | RPM 转速 | Coolant 水温 | Oil 油温 | Protocol · IDs 诊断标识 |",
-                  "|---|---|---|:---:|:---:|:---:|---|"]
+                  "| ECU | Family 引擎 | Examples 底盘示例 | RPM 转速 | Coolant 水温 | Oil 油温 | ECU voltage 供电电压 | Protocol · IDs 诊断标识 |",
+                  "|---|---|---|:---:|:---:|:---:|:---:|---|"]
         for (addr, name, family, proto), codes in sorted(groups.items()):
             if addr != address:
                 continue
@@ -51,14 +60,14 @@ def render(read, compiled):
             if signals & {0, 1, 2}:
                 active.update(series[name, family])
             nums[addr][name] = signals
-            marks = ["✓" if i in signals else "—" for i in range(3)]
+            marks = ["✓" if i in signals else "—" for i in (0, 1, 2, 36)]
             if name == "MSS60":
                 marks[1] = "＊"
             lines.append("| " + " | ".join([name, family or "—", ", ".join(sorted(series[name, family])),
                                               *marks, proto + " " + ", ".join(codes)]) + " |")
     lines += ["", "EDME82 only maps pedal position. Sport Display skips it. / EDME82 仅提供踏板位置，本应用会跳过该配置。", "",
-              "Source · 数据来源　[Live Monitor v0.9.1](https://github.com/josemalm32/cic-live-monitor/tree/4a17b4ca6ef362873eacf34f42a8b29d29266153/profiles/ef) · [compiled matches](../app/live/profiles/ef.inc)", ""]
+              f"Source · 数据来源　[Live Monitor v{version}](https://github.com/josemalm32/cic-live-monitor/tree/{pin}/profiles/ef) · [compiled matches](../app/live/profiles/ef.inc)", ""]
     for addr, values in nums.items():
-        print(addr, len(values), [sum(i in signals for signals in values.values()) for i in range(3)])
+        print(addr, len(values), [sum(i in signals for signals in values.values()) for i in (0, 1, 2, 36)])
     print("Inventory examples with display data:", ", ".join(sorted(active)))
     return "\n".join(lines)

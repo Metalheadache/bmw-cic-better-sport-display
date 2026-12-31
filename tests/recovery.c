@@ -53,6 +53,10 @@ static int answer(unsigned target,const CfwCarStep *s,unsigned n,CfwCarReply *r)
         memcpy(r->bytes,"\x62\xf1\x50\x0f\x18\x10",6);r->size=6;return 0;
     }
     if(!memcmp(b,"\x22\xf4\x42",3))return 2;
+    if(n==1 && s[0].size==3 && b[0]==0x22 && b[1]==0xf4) {
+        assert(b[2]==0x0c || b[2]==5 || b[2]==0x5c);
+        return negative(r);
+    }
     assert(mode!=UNKNOWN);
     if(!memcmp(b,"\x22\x40\x00",3)){
         ++primary;

@@ -1,3 +1,4 @@
+/* Adapted from josemalm32/cic-live-monitor, see licenses/Live-Monitor-NOTICE.txt. */
 #include "n57/diag.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,7 +51,7 @@ int n57_request_allowed(const unsigned char *r,unsigned n,const unsigned char *p
 }
 static int parse(const char *text,int external,N57Profile *p,char *error,size_t cap)
 {
- char line[512];unsigned fields=0,seen=0;int bad=0;
+ char line[512];unsigned fields=0;N57Mask seen=0;int bad=0;
  memset(p,0,sizeof *p);if(cap)error[0]=0;
  while(text && *text){
   size_t len;unsigned v;char tail;

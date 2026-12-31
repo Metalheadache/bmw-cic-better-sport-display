@@ -7,6 +7,7 @@
 #include <string.h>
 
 extern int fail_font_once;
+uint32_t cfw_time_ms(void){return 0;}
 extern int turbo_directory(size_t count,size_t bytes);
 extern int turbo_populated(void);
 static int outstanding, fail_at, refuse_cache, refused;

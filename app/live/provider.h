@@ -1,6 +1,6 @@
 #ifndef SPORT_LIVE_H
 #define SPORT_LIVE_H
-#include "../src/telemetry.h"
+#include "status.h"
 void live_visible(int visible);
 /* App-thread controls. Pausing the optional reads preserves the session peak. */
 void live_turbo(int enable);

@@ -17,6 +17,7 @@
 - **按下旋钮**，在当前主题的标准视图和 Turbo 视图之间切换。Turbo 可显示相对大气压的增压压力、峰值增压和进气温度，具体读数取决于发动机控制单元。
 - **向上推旋钮**打开设置。可选公制或美制，也可分别设置车速、距离、温度、燃油量和压力的单位。旋转选择，按下更改，选择 **Apply settings** 保存，按 **BACK** 取消。
 - 在 Turbo 视图中**向下推旋钮**可重置峰值。默认仅记录 Turbo 视图中采样到的最高正增压值。选择 **Peak recording → All views** 可在标准视图中继续采样。
+- 在设置中**向右推旋钮**进入[诊断页面](docs/diagnostics.md#简体中文)。按下旋钮可定格画面以便拍照，再按一次恢复刷新。按 **BACK** 返回设置。
 
 ## U 盘安装
 
@@ -24,14 +25,14 @@
 
 | 当前情况 | 安装包 |
 |---|---|
-| 首次安装或更新应用及 CFW | `Sport-Display-0.2.4-with-CFW-0.12.4.zip` |
-| 已安装 CFW 0.12.4，只需安装或更新应用 | `Sport-Display-0.2.4-app.zip` |
+| 首次安装或更新应用及 CFW | `Sport-Display-0.3.0-with-CFW-0.12.5.zip` |
+| 已安装 CFW 0.12.5，只需安装或更新应用 | `Sport-Display-0.3.0-app.zip` |
 
-**整合包** · [CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/docs/user/install.md) 会自动启动。请等待安装结束，如主机重启，等重启完成。首次安装或从 RC1（`0.2.2`）或 `0.2.3` 升级时，应用会自动安装或更新。
+**整合包** · [CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/user/install.md) 会自动启动。请等待安装结束，如主机重启，等重启完成。首次安装或从 RC1（`0.2.2`）、`0.2.3` 或 `0.2.4` 升级时，应用会自动安装或更新。
 
 **从 RC2 或 RC3 升级** · CFW 会跳过版本号为 `0.2.2-rc.2` 或 `0.2.2-rc.3` 的应用。请保留同一只 U 盘，按下方步骤在菜单中手动更新一次，无需卸载旧版。
 
-**独立应用包或一次性手动更新** · 进入 **设置 → CFW → Install and manage apps**。首次安装选择 **+ Sport Display**，升级选择 **Sport Display → Update to 0.2.4**。如提示重启，请按提示操作。
+**独立应用包或一次性手动更新** · 进入 **设置 → CFW → Install and manage apps**。首次安装选择 **+ Sport Display**，升级选择 **Sport Display → Update to 0.3.0**。如提示重启，请按提示操作。
 
 使用整合包后，可查看 U 盘中的 `CFWINSTALL.TXT`。若 `APP_KEPT sport-display` 后显示的仍是旧版本，请按上方菜单步骤更新应用。
 
@@ -46,11 +47,11 @@ CFW 的 Live Monitor 提供 **85 份配置**，涵盖 77 个主控和 8 个副�
 | E 系列 | E46、E53、E60、E63、E65、E68、E70、E71、E72、E83、E84、E85、E87、E89、E90 |
 | F 系列 | F01、F04、F10、F15、F20、F25、F30、F56、F80 |
 
-[按发动机和 ECU 查询可用读数](docs/profiles.md)。请确认您的车辆已配备 CIC HIGH。
+[按发动机和 ECU 查询可用读数](docs/profiles.md)。请确认您的车辆已配备 CIC HIGH。部分[亚洲版 CIC 主机](docs/transport.md)可能只能显示车速或续航，无法读取发动机数据。
 
 ## 刷新表现
 
-每款主题的两种视图均在原版 CFW 0.12.4 环境下各模拟行驶一小时，平均帧率只统计画面实际发生变化的帧。
+以下是 Sport Display 0.2.4 在原版 CFW 0.12.4 上的模拟结果。每款主题在两种视图下各模拟行驶一小时，平均帧率只统计画面实际发生变化的帧。
 
 | 主题 | 标准视图 FPS | Turbo 视图 FPS |
 |---|---:|---:|

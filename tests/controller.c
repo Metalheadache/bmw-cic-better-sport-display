@@ -13,6 +13,8 @@ extern int port_worker(void);
 extern int port_ready(void);
 extern int port_restart(void);
 extern int port_menu(void),port_save_error(void);
+extern int port_diagnostics(void);
+extern const char *port_connection(void),*port_channel(unsigned i);
 extern unsigned port_view(void),port_stored(void),port_edit(void);
 extern int subscribed,peak_resets,options_bytes,fail_write,options_writes;
 extern unsigned char saved_options[];
@@ -217,6 +219,58 @@ static void verify_menu_paint(void){
         }
     }
 }
+static void diagnostic_regression(void){
+    unsigned writes=options_writes;
+    int face=port_layout();
+    /* Before any engine ID, an open failure must still allow the two
+       independent CIC events to appear. Use the standard menu path. */
+    api->visible(0);finish();
+    car=0;
+    route_error=CFW_CAR_OPEN+1;
+    route_note="; FA open=-1 net=-1";
+    api->visible(1);step(105);
+    send(CICFW_KEY_UP,1);step(3);
+    send(CICFW_KEY_CW,3);send(CICFW_KEY_PUSH,1);step(1);
+    assert(port_edit()==UNIT_F);
+    static uint32_t menu[WIDTH*HEIGHT];
+    memcpy(menu,screen,sizeof screen);
+    send(CICFW_KEY_RIGHT,1);step(1);
+    assert(port_diagnostics()==1 && !strcmp(port_connection(),"OPEN FAILED  81"));
+    for(unsigned i=0;i<7;i++)assert(!strcmp(port_channel(i),i<5?"OFFLINE":"LIVE"));
+    verify_menu_paint();
+    /* Hold exactly what was on screen. Background polling can recover
+       while the owner takes a photo. Navigation cannot edit preferences. */
+    send(CICFW_KEY_PUSH,1);step(1);verify_menu_paint();
+    assert(port_diagnostics()==2);
+    unsigned queries=calls;
+    route_error=0;
+    route_note="; FA reply=12";
+    send(CICFW_KEY_CW,4);send(CICFW_KEY_UP,1);send(CICFW_KEY_DOWN,1);
+    flushed=0;
+    step(280);
+    assert(calls>queries && !flushed && !memcmp(expected,screen,sizeof screen));
+    assert(port_edit()==UNIT_F && !strcmp(port_channel(0),"OFFLINE"));
+    send(CICFW_KEY_PUSH,1);step(1);
+    assert(port_diagnostics()==1 && !strcmp(port_connection(),"OPEN"));
+    assert(!strcmp(port_channel(0),"LIVE") && flushed<WIDTH*HEIGHT/2);
+    verify_menu_paint();
+    flushed=0;step(55);assert(!flushed);
+    /* Expired engine samples change only the affected cells. */
+    stall=1;step(55);stall=0;
+    assert(!strcmp(port_channel(0),"STALE") && flushed && flushed<WIDTH*HEIGHT/4);
+    verify_menu_paint();
+    step(55);assert(!strcmp(port_channel(0),"LIVE"));
+    verify_menu_paint();
+    send(CICFW_KEY_BACK,1);step(1);
+    assert(port_menu() && !port_diagnostics() && !memcmp(screen,menu,sizeof menu));
+    send(CICFW_KEY_RIGHT,1);step(1);send(CICFW_KEY_LEFT,1);step(1);
+    assert(!port_diagnostics() && !memcmp(screen,menu,sizeof menu));
+    send(CICFW_KEY_RIGHT,1);step(1);send(CICFW_KEY_PUSH,1);step(1);
+    api->visible(0);finish();api->visible(1);step(110);
+    assert(!port_diagnostics() && !port_menu() && !port_stored() && options_writes==writes);
+    assert(!closed && port_layout()==face && !port_view());
+    puts("Diagnostics passed live recovery, hold, differential paint, stale data, BACK and camera takeover.");
+}
 static void settings_regression(void){
     enum { ALL_VIEWS=64 };
     assert(!port_view() && !subscribed && !port_stored() && !options_writes);
@@ -333,7 +387,8 @@ int main(void){
     static lv_disp_draw_buf_t b;static lv_disp_drv_t d;
     lv_init();lv_disp_draw_buf_init(&b,screen,NULL,WIDTH*HEIGHT);lv_disp_drv_init(&d);
     d.hor_res=WIDTH;d.ver_res=HEIGHT;d.draw_buf=&b;d.direct_mode=1;d.flush_cb=flush;
-    assert(lv_disp_drv_register(&d));api=cfw_app_query();assert(api&&!api->open(NULL,WIDTH,HEIGHT));
+    assert(lv_disp_drv_register(&d));api=cfw_app_query();
+    assert(api && api->start && !api->start() && !api->open(NULL,WIDTH,HEIGHT));
     api->visible(1);step(180);
     const int ids[]={0,1,2,3,5,6};
     int dark[6]={0};
@@ -420,6 +475,7 @@ int main(void){
     assert(local==old+10 && !closed);
     reject_job=0;
     settings_regression();
+    diagnostic_regression();
     send(CICFW_KEY_BACK,1);step(100);assert(closed==1);
     assert(checked>4000);
     printf("Verified %u presentations, %u worker ticks and %u inline ticks\n",checked,prepared,local);

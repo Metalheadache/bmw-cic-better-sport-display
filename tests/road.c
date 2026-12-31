@@ -115,7 +115,9 @@ int main(void) {
     assert(!speed_calls);
     tick(26);expect(-1);
     tagged(0);expect(0);
-    for(unsigned raw=48;raw<=57;raw++){tagged(raw);expect(-1);}
+    for(unsigned raw=48;raw<=57;raw++){tagged(raw);expect(raw/10.0);}
+    tagged(769);expect(76.9);tagged(1305);expect(130.5);tagged(4000);expect(400);
+    tagged(4001);expect(-1);
     tagged(0xffffffffu);expect(-1);
     live_data(231,(const uint8_t *)"\0\0\0\xec\0\0\0\x34",8);expect(-1);
     live_data(231,(const uint8_t *)"\0\0\0\xe7\0\x34",6);expect(-1);
@@ -123,10 +125,10 @@ int main(void) {
     live_data(231,(const uint8_t *)"\0\4\0\0\0\x34",6);expect(52);
     tick(38);expect(-1);
     for(int option=0;option<3;option++){
-        reset(option,0);tagged(52);tick(100);
+        reset(option,0);tagged(52);tick(60);expect(5.2);assert(!speed_calls);tick(110);
         expect(option?83.5:27);
         assert(snap.item[RPM].valid && snap.item[OIL].valid && speed_calls>=5 && speed_calls<=13);
-        tagged(260);expect(option?83.5:27);
+        tagged(260);expect(26);
         tagged(0);expect(0);int before=speed_calls;tick(60);expect(0);
         assert(speed_calls==before);
         for(int bad=1;bad<=8;bad++){

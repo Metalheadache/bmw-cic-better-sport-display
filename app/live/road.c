@@ -2,17 +2,17 @@
 #include <string.h>
 int n57_place_speed(const unsigned char *, unsigned, double *);
 
-/* CIC model 231. The tagged unsigned integer matches the speed_value
-   format and real_parcels fixture in cic-xdrive (0a4e4a3). Only use it
-   for an identified N47. E84 still requires a separate moving speed. */
+/* The eight-byte model 231 parcel is tenths of km/h. See Live Monitor
+   v0.9.7 place.c and the independent E84 capture cited in docs/build.md.
+   Legacy six-byte and text formats have their own units. */
 RoadMode road_event(const uint8_t *b, unsigned n, double *kmh) {
     if (!b || n<2 || n>128 || n%2) return ROAD_INVALID;
     if (n>=4 && !memcmp(b,"\0\0\0\xe7",4)) {
         if (n!=8 || !memcmp(b+4,"\xff\xff\xff\xff",4)) return ROAD_INVALID;
         unsigned v=0;
         for (unsigned i=4;i<8;++i) v=v*256u+b[i];
-        if (v>400) return ROAD_QUERY;
-        *kmh=v;
+        if (v>4000) return ROAD_INVALID;
+        *kmh=v/10.0;
         return v ? ROAD_TAGGED : ROAD_PARKED;
     }
     if (b[0]==0 && (b[1]==4 || b[1]==0)) {

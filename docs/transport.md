@@ -1,20 +1,20 @@
-# Diagnostic transport on stock CFW 0.12.4
+# Diagnostic transport on stock CFW 0.12.5
 
-Sport Display uses the [shared diagnostic service](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/sdk/docs/apps.md#L67-L75). The [0.12.4 route selection](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/src/diag/moip.c#L419-L497) can try another tester when a body controller replies but the engine stays silent. Every tester still needs the same MOST-over-IP connection. A failure opening that connection needs separate investigation. See [CFW issue 23](https://github.com/josemalm32/cic-plugin-framework/issues/23).
+Sport Display uses the [shared diagnostic service](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/sdk/docs/apps.md#L67-L76). The service [can try another tester](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/src/diag/moip.c#L435-L499) if a body controller replies but the engine stays silent. Every tester still needs a working MOST-over-IP connection. [CFW 0.12.5](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.5) also improves recovery when identification continues to work but subsequent reads fail.
 
-## Can an isolated app select mtp03?
+## Can Sport Display select mtp03?
 
-There is no transport selector in the stock app API. The [Sport Data implementation](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/plat/plat_qnx_sh4.c#L354-L379) uses QNX messaging. A link-only SH-4 test module referencing `name_open`, `MsgSend_r`, `TimerTimeout` and `name_close` failed the official SDK import check. None of those four symbols appeared in the stock 0.12.4 app host's dynamic exports. Sport Display uses no direct QNX calls.
+The [stock app API](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/include/cicfw/app.h#L89-L122) has no transport selector. The [Sport Data implementation](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/plat/plat_qnx_sh4.c#L354-L474) uses QNX messaging. A link-only SH-4 module using the three CFW car functions passed the [SDK import check](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/sdk/cfw.py#L169-L195). A probe referencing `name_open`, `MsgSend_r`, `TimerTimeout` and `name_close` failed. None of those four symbols appeared in the released app host's dynamic exports.
 
-The preferred solution is an alternate transport in upstream `cfwdiagd`. The service could own timeouts and coordinate access across apps while the existing Sport Display code continues to use the same API. This requires upstream support.
+An E84 X1 N20 owner [reported success with mtp03](https://github.com/josemalm32/cic-plugin-framework/issues/36) after replacing the CFW diagnostic service. This is evidence for that unit and modified service. It cannot establish which transport another CIC supports. A fallback in the upstream `cfwdiagd` would let the service coordinate timeouts and diagnostic clients while keeping Sport Display on the same API.
 
-A [separate executable](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.4/docs/develop/plugins.md#L25-L59) could test whether an affected CIC exposes the channel. It would need a QNX build, manual launch and a real unit. A permanent companion would also need a supported way to exchange readings with the isolated app and coordinate with the shared diagnostic service. No companion or alternative transport ships in this build.
+A [separate executable](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/develop/plugins.md#L25-L59) could test whether an affected CIC exposes the channel. It would need a QNX build and a way to launch it. A companion would also need a supported data exchange with Sport Display and coordination with the shared service. The 0.3.0 packages include no companion, alternative transport or service replacement.
 
-## Evidence needed
+## Reading the evidence
 
-1. Record the installed app and CFW versions and [collect the logs](diagnostics.md). Check Live Monitor separately. Region and chassis alone cannot determine which transport works.
-2. If an engine responds, check identification and per-reading results. An unmatched ID, a rejected read or an engine timeout with a working body route each needs its own diagnosis.
-3. If repeated attempts after startup fail before any route opens (`reason=81 network=unknown`), confirm the same failure in a second session. Older versions omit the network hint. An explicit `network=off` calls for checking network availability first.
-4. Only after confirming a connection failure, consider a separate opt-in test on the affected unit. With other diagnostic clients stopped, use one time-limited, read-only identification request and close the channel. Verify the responding ECU before evaluating live readings.
+1. [Photograph Diagnostics](diagnostics.md) after 60 seconds at idle. Include the CFW version separately if known. Speed and range can come from CIC events while every diagnostic query fails.
+2. If the connection opens, check the last probe, engine match and individual channels. A silent engine, an unfamiliar ID and a rejected reading require different follow-up.
+3. For `OPEN FAILED 81` with `UNKNOWN`, check again in another session. In two local tests using the stock client and service, both a missing endpoint and an endpoint that accepted the connection and closed early produced this result. It cannot establish whether mtp03 exists. See [CFW issue 23](https://github.com/josemalm32/cic-plugin-framework/issues/23).
+4. For code `82`, CFW saw the network report off. Code `83` indicates a setup timeout. Local tests reproduced the timeout when the registry or network status never arrived.
 
-The host tests simulate MOST-over-IP replies and a missing service. They cannot establish whether a particular CIC supports `mtp03`.
+If installed, compare Live Monitor in a separate session. A photo often narrows the failure enough to decide whether [additional logs](diagnostics.md#optional-logs) would help. Local simulations cannot verify a physical CIC.
