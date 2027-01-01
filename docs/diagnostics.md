@@ -6,7 +6,7 @@ On Race and M Track, **NO DATA** means RPM, oil and coolant are all unavailable.
 
 ### Start with a photo
 
-In Sport Display 0.3.0, **tilt up** to open Settings, then **tilt right** from any row to open Diagnostics. With the car parked and the engine idling, allow 60 seconds for identification and retries. Press the controller to hold the screen and photograph it. Press again to resume. **BACK** or a left tilt returns to the same setting with your edits intact.
+In Sport Display 0.3.1, **tilt up** to open Settings, then **tilt right** from any row to open Diagnostics. With the car parked and the engine idling, allow 60 seconds for identification and retries. Press the controller to hold the screen and photograph it. Press again to resume. **BACK** or a left tilt returns to the same setting with your edits intact.
 
 The page works with logging off. It shows the app version, connection, engine identification and seven channel states. It displays no VIN or serial number. Holding the page leaves polling running. Please include the CFW version separately if known.
 
@@ -46,8 +46,8 @@ Include the redacted portion of `CFWLOGS/sport-display/plugin.log` from opening 
 
 1. Confirm the update in the [USB instructions](../README.md#usb-installation), then enable **Settings → CFW → Logging** before opening **Vehicle Information → Sport Display**.
 2. With the car parked and the engine idling, leave Sport open for 60 seconds. Photograph the readings and press **BACK**.
-3. Use the full CFW installer USB with `copie_scr.sh` at the root. Add an empty file named `logs_only` inside `CFW/`, with no extension. Confirm the exact path is `CFW/logs_only` before inserting the stick. The app-only ZIP lacks the export script. [CFW log export guide](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/user/install.md#logs)
-4. For missing readings, share the latest `Sport Display:` lines from `CFWLOGS/sport-display/plugin.log`, the photo, chassis and engine. For launch problems, include the excerpts listed [above](#black-screen-on-launch). Remove personal information, including the VIN and serial numbers. Restore your previous logging setting.
+3. Use the full CFW installer USB with `copie_scr.sh` at the root. Add an empty file named `logs_only` inside `CFW/`, with no extension. Confirm the exact path is `CFW/logs_only` before inserting the stick. The app-only ZIP lacks the export script. [CFW log export guide](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/docs/user/install.md#logs)
+4. For missing readings, share the latest `Sport Display:` lines from `CFWLOGS/sport-display/plugin.log`, the photo, chassis and engine. On 0.12.7 include the relevant lines from `CFWLOGS/cfwdiagd/plugin.log` if present. For launch problems, include the excerpts listed [above](#black-screen-on-launch). Remove personal information, including the VIN and serial numbers. Restore your previous logging setting.
 
 | Log entry | Meaning |
 |---|---|
@@ -70,7 +70,7 @@ Check the voltage and fuel lines for `result=ok` after any `MOST-error`. The fir
 
 CIC can send speed and range directly even when the engine controller cannot be reached. If a moving speed message expires, an identified Bosch MEVD174K can also supply speed through a separate request.
 
-Check the whole sequence. A body response with repeated engine timeouts can indicate a route issue. An unmatched ID or rejected measurement can produce the same display. A successful engine probe may follow an earlier body reply on CFW 0.12.5.
+Check the whole sequence. A body response with repeated engine timeouts can indicate a route issue. An unmatched ID or rejected measurement can produce the same display. A successful engine probe may follow an earlier body reply on CFW 0.12.7. During a temporary outage, the app can retry the previously working primary engine ID while waiting for the next full scan. If the engine stays silent, an optional [standalone mtp03 test](mtp03.md) can help compare routes.
 
 Repeated `connection=open-failed` with `reason=81 network=unknown` means the diagnostic connection failed before network status was known. It cannot establish the cause or whether the unit has an alternative transport. Check the CIC build and whether Live Monitor can read RPM separately. [Known connection issue](https://github.com/josemalm32/cic-plugin-framework/issues/23)
 
@@ -80,7 +80,7 @@ Race 和 M Track 显示 **NO DATA** 时，转速、机油温度和冷却液温�
 
 ### 先拍一张诊断页面
 
-在 Sport Display 0.3.0 中，**向上推旋钮**打开设置，再从任意一行**向右推旋钮**打开 Diagnostics。停车怠速，等待 60 秒，让车机完成识别和重试。按下旋钮定格画面后拍照，再按一次恢复刷新。按 **BACK** 或向左推旋钮可返回之前的设置项，未保存的修改会保留。
+在 Sport Display 0.3.1 中，**向上推旋钮**打开设置，再从任意一行**向右推旋钮**打开 Diagnostics。停车怠速，等待 60 秒，让车机完成识别和重试。按下旋钮定格画面后拍照，再按一次恢复刷新。按 **BACK** 或向左推旋钮可返回之前的设置项，未保存的修改会保留。
 
 无需开启日志。页面显示应用版本、连接状态、发动机电脑识别结果和七项读数状态，不显示车架号或序列号。定格期间后台仍会读取数据。如知道 CFW 版本，请一并告知。
 
@@ -120,8 +120,8 @@ Race 和 M Track 显示 **NO DATA** 时，转速、机油温度和冷却液温�
 
 1. 按[安装说明](../README.zh-CN.md#u-盘安装)确认应用已更新，再打开 **设置 → CFW → Logging**，再进入 **车辆信息 → Sport Display**。
 2. 停好车，保持发动机怠速，在 Sport 主题停留 60 秒。拍下仪表读数，按 **BACK** 退出。
-3. 使用完整版 CFW 安装 U 盘，根目录应有 `copie_scr.sh`。在 `CFW` 文件夹中创建名为 `logs_only` 的空文件，不加扩展名。插入前确认完整路径为 `CFW/logs_only`。独立应用包不含日志导出脚本。[CFW 日志导出说明](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/user/install.md#logs)
-4. 若缺少读数，请分享 `CFWLOGS/sport-display/plugin.log` 中本次测试含有 `Sport Display:` 的行、仪表照片、底盘代号和发动机型号。若启动时黑屏，请按上方说明提供相关片段，注意隐去个人信息。无需提供车架号、序列号或完整日志。测试后可恢复原来的日志设置。
+3. 使用完整版 CFW 安装 U 盘，根目录应有 `copie_scr.sh`。在 `CFW` 文件夹中创建名为 `logs_only` 的空文件，不加扩展名。插入前确认完整路径为 `CFW/logs_only`。独立应用包不含日志导出脚本。[CFW 日志导出说明](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/docs/user/install.md#logs)
+4. 若缺少读数，请分享 `CFWLOGS/sport-display/plugin.log` 中本次测试含有 `Sport Display:` 的行、仪表照片、底盘代号和发动机型号。使用 0.12.7 时，如有 `CFWLOGS/cfwdiagd/plugin.log`，可附上同一时段的相关行。若启动时黑屏，请按上方说明提供相关片段，注意隐去个人信息。无需提供车架号、序列号或完整日志。测试后可恢复原来的日志设置。
 
 `timeout` 表示本次请求未收到回复，`unmatched` 表示收到了控制器标识但没有匹配的配置。看到 `exact` 或 `compatible` 后，请继续查看每项读数是否出现 `result=ok`。
 
@@ -134,6 +134,6 @@ Race 和 M Track 显示 **NO DATA** 时，转速、机油温度和冷却液温�
 
 即使发动机电脑无法连接，CIC 也可能直接提供车速和续航。行驶中的车速消息过期后，若已识别出博世 MEVD174K 控制器，应用还会尝试单独读取车速。
 
-请查看本次测试的全部相关日志。车身控制器有响应而发动机电脑反复超时，可能是诊断通道问题。识别不到配置或读数请求被拒绝也会产生相似症状。CFW 0.12.5 收到车身控制器的回复后，仍可能继续找到发动机电脑。
+请查看本次测试的全部相关日志。车身控制器有响应而发动机电脑反复超时，可能是诊断通道问题。识别不到配置或读数请求被拒绝也会产生相似症状。CFW 0.12.7 收到车身控制器的回复后，仍可能继续找到发动机电脑。数据短暂中断时，应用可在等待下一轮完整扫描期间，提前重试之前成功的发动机识别请求。若发动机电脑始终无响应，可单独运行 [mtp03 测试工具](mtp03.md#简体中文)对比两个通道。
 
 如果反复出现 `connection=open-failed` 和 `reason=81 network=unknown`，表示在获知网络状态之前，诊断连接就已失败。仅凭这两项无法判定原因或是否存在备用通道。请记录 CIC 软件版本，并单独打开 Live Monitor 查看能否读到转速。[已知连接问题](https://github.com/josemalm32/cic-plugin-framework/issues/23)

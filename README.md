@@ -25,14 +25,14 @@ Use a **1280 × 480 CIC HIGH** with `REMOTE_HMI=aktiv`. Extract **one** ZIP from
 
 | Your setup | ZIP |
 |---|---|
-| Fresh install or update with CFW included | `Sport-Display-0.3.0-with-CFW-0.12.5.zip` |
-| App only on CFW 0.12.5 | `Sport-Display-0.3.0-app.zip` |
+| Fresh install or update with CFW included | `Sport-Display-0.3.1-with-CFW-0.12.7.zip` |
+| App only on CFW 0.12.7 | `Sport-Display-0.3.1-app.zip` |
 
-**Combined ZIP** · The [CFW installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/user/install.md) starts automatically. Wait for it to finish and for any restart. The same stick automatically handles fresh installs and updates from `0.2.2` (RC1), `0.2.3` or `0.2.4`.
+**Combined ZIP** · The [CFW installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/docs/user/install.md) starts automatically. Wait for it to finish and for any restart. The same stick automatically handles fresh installs and updates from `0.2.2` (RC1), `0.2.3`, `0.2.4` or `0.3.0`.
 
 **Upgrading from RC2 or RC3** · CFW skips automatic app updates from `0.2.2-rc.2` and `0.2.2-rc.3`. Leave the same stick connected and use the menu below once. No uninstall is needed.
 
-**App-only ZIP or one-time update** · Open **Settings → CFW → Install and manage apps**. Select **+ Sport Display** for a new install or **Sport Display → Update to 0.3.0** for an update. Restart CIC if prompted.
+**App-only ZIP or one-time update** · Open **Settings → CFW → Install and manage apps**. Select **+ Sport Display** for a new install or **Sport Display → Update to 0.3.1** for an update. Restart CIC if prompted.
 
 Check `CFWINSTALL.TXT` on the combined stick. If it says `APP_KEPT sport-display` with an older version, use the menu update above.
 

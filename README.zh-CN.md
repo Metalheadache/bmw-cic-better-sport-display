@@ -25,14 +25,14 @@
 
 | 当前情况 | 安装包 |
 |---|---|
-| 首次安装或更新应用及 CFW | `Sport-Display-0.3.0-with-CFW-0.12.5.zip` |
-| 已安装 CFW 0.12.5，只需安装或更新应用 | `Sport-Display-0.3.0-app.zip` |
+| 首次安装或更新应用及 CFW | `Sport-Display-0.3.1-with-CFW-0.12.7.zip` |
+| 已安装 CFW 0.12.7，只需安装或更新应用 | `Sport-Display-0.3.1-app.zip` |
 
-**整合包** · [CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/user/install.md) 会自动启动。请等待安装结束，如主机重启，等重启完成。首次安装或从 RC1（`0.2.2`）、`0.2.3` 或 `0.2.4` 升级时，应用会自动安装或更新。
+**整合包** · [CFW 安装程序](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/docs/user/install.md) 会自动启动。请等待安装结束，如主机重启，等重启完成。首次安装或从 RC1（`0.2.2`）、`0.2.3`、`0.2.4` 或 `0.3.0` 升级时，应用会自动安装或更新。
 
 **从 RC2 或 RC3 升级** · CFW 会跳过版本号为 `0.2.2-rc.2` 或 `0.2.2-rc.3` 的应用。请保留同一只 U 盘，按下方步骤在菜单中手动更新一次，无需卸载旧版。
 
-**独立应用包或一次性手动更新** · 进入 **设置 → CFW → Install and manage apps**。首次安装选择 **+ Sport Display**，升级选择 **Sport Display → Update to 0.3.0**。如提示重启，请按提示操作。
+**独立应用包或一次性手动更新** · 进入 **设置 → CFW → Install and manage apps**。首次安装选择 **+ Sport Display**，升级选择 **Sport Display → Update to 0.3.1**。如提示重启，请按提示操作。
 
 使用整合包后，可查看 U 盘中的 `CFWINSTALL.TXT`。若 `APP_KEPT sport-display` 后显示的仍是旧版本，请按上方菜单步骤更新应用。
 

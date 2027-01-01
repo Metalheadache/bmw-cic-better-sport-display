@@ -16,8 +16,8 @@ DIST = ROOT / "dist"
 APP = ROOT / "app"
 ID = "sport-display"
 PREFIX = "plugins/" + ID + "/"
-CFW_VERSION = "0.12.5"
-STOCK = "f388c01dbf66f8c7faaa1e32d99da17fb187a9526c99705c1f328731f3638f74"
+CFW_VERSION = "0.12.7"
+STOCK = "f47acebdc650696625840eb4415bd11babdd7d5913d4af4a567973598904fdfd"
 SDK = "ad8f1209a5cfe3859593792a2f3c6886d61c51b247ee7cfbf63e4332d1c86364"
 
 

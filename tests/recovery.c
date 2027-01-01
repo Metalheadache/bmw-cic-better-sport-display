@@ -9,7 +9,7 @@ static char messages[32768];
 static unsigned used, primary, alternate, dynamic, oil_direct;
 static int deny_cluster, bad_block;
 static Snapshot snap;
-static enum { SILENT, UNKNOWN, OFFLINE, KWP, PARTIAL, DIRECT, SHORT, UDS, FAILED, WRONG_SUPPLIER } mode;
+static enum { SILENT, REFUSE_UDS, UNKNOWN, OFFLINE, KWP, PARTIAL, DIRECT, SHORT, UDS, FAILED, WRONG_SUPPLIER } mode;
 
 void cfw_log(const char *fmt,...) {
     va_list args;
@@ -35,6 +35,11 @@ static int answer(unsigned target,const CfwCarStep *s,unsigned n,CfwCarReply *r)
         if(b[1]==10){r->bytes[0]=0x61;r->bytes[1]=10;r->bytes[8]=19;r->bytes[9]=64;r->size=10;return 0;}
     }
     if(target!=0x12 || mode==SILENT)return 2;
+    if(mode==REFUSE_UDS){
+        if(s[0].size!=3 || memcmp(b,"\x22\xf1\x50",3))return 2;
+        memcpy(r->bytes,"\x7f\x22\x31",3);r->size=3;
+        return negative(r);
+    }
     if(mode==OFFLINE){
         r->nrc=CFW_CAR_LOST;
         memcpy(r->bytes,"FAKE-SERIAL",11);r->size=11;
@@ -118,6 +123,52 @@ static void meters(void) {
 static void missing(void) {
     assert(!snap.item[RPM].valid && !snap.item[OIL].valid && !snap.item[CLT].valid);
 }
+/* Enter the three-second wait after two silent identification rounds.
+   Use the app clock instead of assuming how many fallback reads ran. */
+static void lost_primary(int protocol) {
+    reset(protocol);run(3000);expect(RPM,689);
+    unsigned ids=id_calls+8;
+    mode=SILENT;
+    for(unsigned i=0;i<1000 && id_calls<ids;++i)run(20);
+    assert(id_calls==ids && discovery_calls==2);
+    missing();meters();
+}
+static void retry_primary(void) {
+    for(int i=0;i<2;++i) {
+        int protocol=i?UDS:KWP;
+        lost_primary(protocol);
+        unsigned ids=id_calls, routes=route_calls;
+        run(400);missing();assert(id_calls==ids);
+        mode=protocol;run(500);
+        assert(id_calls==ids+1 && route_calls==routes);
+        expect(RPM,689);expect(CLT,59.25);expect(OIL,90);meters();
+    }
+    lost_primary(KWP);
+    unsigned ids=id_calls;
+    run(2800);missing();meters();
+    assert(id_calls==ids+2);
+    run(400);assert(id_calls>ids+2); /* The full sweep was not postponed. */
+    run(10000);missing();meters();
+    assert(id_calls==ids+2+4+5+4); /* No more extra IDs on permanent loss. */
+    ids=id_calls;run(7000);missing();assert(id_calls==ids);
+    lost_primary(KWP);
+    ids=id_calls;
+    mode=UNKNOWN;run(2800);missing();meters();
+    assert(id_calls==ids+1 && !strstr(messages,"trying standard"));
+
+    /* E89 wakes between the KWP timeout and the UDS refusal. Only a
+       previously working KWP ID may be retried in this case. */
+    for(int i=0;i<2;++i) {
+        lost_primary(i?UDS:KWP);
+        ids=id_calls+6;
+        run(2800);mode=REFUSE_UDS;
+        for(unsigned n=0;n<60 && id_calls<ids;++n)run(20);
+        assert(id_calls==ids);
+        mode=i?UDS:KWP;run(1000);
+        if(i) {missing();assert(id_calls==ids);}
+        else {expect(RPM,689);assert(id_calls==ids+1);}
+    }
+}
 int main(void) {
     fixture=answer;
     now=0xffffff00u;
@@ -134,6 +185,7 @@ int main(void) {
     assert(strstr(messages,"restarting identification"));
     mode=KWP;run(8000);expect(RPM,689);meters();
 
+    retry_primary();
     reset(PARTIAL);run(3000);expect(RPM,689);expect(CLT,60);expect(OIL,90);
     assert(strstr(messages,"coolant profile target=12 request=224000 result=invalid-reply"));
     assert(strstr(messages,"coolant direct target=12 request=225805 result=ok"));
@@ -174,4 +226,5 @@ int main(void) {
     assert(strstr(messages,"result=connection-lost"));
     mode=KWP;run(20000);expect(RPM,689);meters();
     puts("Discovery, partial N20 blocks, direct retries, service loss, recovery and log redaction passed");
+    return 0;
 }

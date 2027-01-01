@@ -9,7 +9,7 @@ import tempfile
 from package import verified_version, WORKER
 from build import APP, DIST, ID, PREFIX, CFW_VERSION, STOCK, check_version, digest, files, require
 
-REV = "6901b2e3255d057126f9acf30339af3f54cd5458"
+REV = "04f5e782d31370ae34793741cfe1baa986d2d863"
 
 
 def prepare(root, repo):
@@ -110,14 +110,14 @@ def main(repo, stock, previous):
 
         # Policy only. No fabricated future installer or app binary.
         subprocess.run(["/bin/sh", "-c", policy +
-                        '\nnewer 0.2.3 0.2.2 && newer 0.2.3 0.2.2.4 && newer 0.2.4 0.2.3 && newer 0.2.5 0.2.4 && newer 0.3.0 0.2.5 && newer 0.3.0 0.2.4 && ! newer 0.2.5 0.3.0 && '
+                        '\nnewer 0.2.3 0.2.2 && newer 0.2.3 0.2.2.4 && newer 0.2.4 0.2.3 && newer 0.2.5 0.2.4 && newer 0.3.0 0.2.5 && newer 0.3.0 0.2.4 && newer 0.3.1 0.3.0 && ! newer 0.3.0 0.3.1 && ! newer 0.2.5 0.3.0 && '
                         '! newer 0.2.2 0.2.3 && ! newer 0.2.3 0.2.3'], cwd=root, check=True)
         print("Numeric progression, same version and downgrade checks passed")
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("repo", type=Path, help="Stock CFW Git checkout containing v0.12.5")
+    p.add_argument("repo", type=Path, help="Stock CFW Git checkout containing v0.12.7")
     p.add_argument("stock", type=Path)
     p.add_argument("previous", type=Path, nargs="*", help="Previous app-only ZIPs")
     args = p.parse_args()

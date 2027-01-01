@@ -20,6 +20,8 @@ typedef struct {
     unsigned generation, turbo_epoch, probe, failures, next, tries, slow;
     unsigned silence, scan, scanned, confirming;
     unsigned proven, group, group_failed, restarts;
+    unsigned last_primary, retry_id; /* Primary probe index + 1, and retry flag. */
+    uint32_t retry_due;
     unsigned primary_seen, id_unavailable, rpm_confirmations, generic_live;
     uint32_t generic_time;
     ExtraRule extra;
@@ -115,6 +117,7 @@ static void discover(Session *s, uint32_t when) {
     s->probe_due = when;
     s->probe = s->tries = s->failures = 0;
     s->scan = s->scanned = s->confirming = s->silence = 0;
+    s->last_primary=s->retry_id=0;
     s->bosch = BOSCH_NONE;
     s->proven=s->group=s->packed_oil=0;
     s->extra=EXTRA_NONE;
@@ -193,6 +196,7 @@ static int bind_engine(Session *s, const EngineDef *e, const CfwCarReply *reply,
         s->id[s->probe].seen = 0;
         memset(s->readings,0,ENGINE*sizeof s->readings[0]);
     }
+    s->last_primary=s->retry_id=0;
     s->ready = 1;
     return 1;
 }
@@ -211,6 +215,16 @@ static void backoff(Session *s) {
         }
         cfw_log("Sport Display: no engine profile, trying standard engine readings");
     }
+    /* During the 3 and 6 second waits after a proven primary goes
+       silent, repeat just its ID. Keep the full sweep deadline and
+       eventual 12 second backoff. Never use a hint to decode a sample. */
+    /* The other primary protocol may have answered "unsupported"
+       just as the engine returned. Never retry a refused protocol. */
+    int timed_out=s->last_primary && (s->silence & (1u<<(s->last_primary-1)));
+    if (!timed_out || s->id_unavailable!=3 || (s->silence&12)!=12 ||
+        s->confirming || s->read[0]!=ABSENT) s->last_primary=0;
+    s->retry_id=s->last_primary && (s->tries==1 || s->tries==2);
+    s->retry_due=cfw_time_ms()+500;
     s->primary_seen=s->id_unavailable=0;
     s->scan = s->confirming = s->probe = s->silence = 0;
     s->check_route = 1;
@@ -254,6 +268,7 @@ static void functional(Session *s, Job *j) {
 }
 
 static void identify(Session *s, Job *j) {
+    if (s->retry_id) s->probe=s->last_primary-1;
     unsigned target = s->probe < 2 ? 0x12 : 0x13;
     unsigned k = !(s->probe & 1);
     CfwCarStep step = {k ? kwp : uds, k ? 2u : 3u};
@@ -263,6 +278,7 @@ static void identify(Session *s, Job *j) {
     /* Once a primary source is delivering RPM, keep rare ID rechecks
        shorter than sample expiry. Do not let an absent bank stall it. */
     int primary_active=s->generic_live && cfw_time_ms()-s->generic_time<500;
+    if (s->retry_id) s->retry_due=cfw_time_ms()+1000;
     int rc = cfw_car_query(target,&step,1,0,primary_active ? 180 : 450,&reply);
     const char *result = sport_failure(rc,reply.nrc);
     if (target==0x12 && !reply.cached &&
@@ -308,6 +324,13 @@ static void identify(Session *s, Job *j) {
         return;
     }
     if (rc == -1 && reply.nrc != CFW_CAR_MOST) j->delay = 3000;
+    if (s->retry_id) {
+        /* A retry is not part of the next full identification round.
+           Stop on any reply, including a refusal or malformed identity. */
+        s->probe=s->primary_seen=s->id_unavailable=0;
+        if (rc!=2) s->last_primary=s->retry_id=0;
+        return;
+    }
     if (s->confirming) {
         cfw_log("Sport Display: discovery direct confirmation failed result=%s",result);
         backoff(s);
@@ -645,6 +668,8 @@ static void read_channel(Session *s, Job *j, unsigned i) {
     observe_read(j,i,&report,ok);
     j->lost=disconnected(&report);
     sport_log_read(&s->readings[i][standard ? 4 : option],labels[i],source,&report,ok);
+    if (!standard && s->ready && s->probe<2 && j->result.item[RPM].valid)
+        s->last_primary=s->probe+1;
     if (i<ENGINE && s->read[i]!=STANDARD && (s->read[i]!=AUX || !ok)) {
         /* Complete one bounded pass through eligible methods before
            counting a channel failure. Never rotate on a service error. */
@@ -670,7 +695,9 @@ static void read_channel(Session *s, Job *j, unsigned i) {
             else if (s->read[i]!=AUX && !retry && ++s->failures >= 5) {
                 if (sport_log_due(&s->reconnect,1,1))
                     cfw_log("Sport Display: engine reads lost, restarting identification");
+                unsigned hint=j->lost ? 0 : s->last_primary;
                 discover(s,cfw_time_ms()+(1500u<<s->restarts));
+                s->last_primary=hint;
                 if (s->restarts<3) ++s->restarts;
                 j->clear = 1;
                 return;
@@ -718,6 +745,12 @@ static void collect(void *arg) {
             s->due[i] = now+150;
         }
     }
+    /* Leave enough room for a 450 ms timeout before the normal sweep. */
+    if (s->retry_id && reached(now+600,s->probe_due)) s->retry_id=0;
+    if (s->retry_id && reached(now,s->retry_due)) {
+        identify(s,j);
+        return;
+    }
     if (!s->ready && reached(now,s->probe_due)) {
         if (s->check_route) {
             s->check_route = 0;
@@ -734,6 +767,7 @@ static void collect(void *arg) {
     /* The original schedule runs unchanged until optional data is requested. */
     unsigned count=j->turbo ? NUM : BASE;
     j->delay = !s->ready && s->probe_due-now < 1000 ? s->probe_due-now : 1000;
+    if (s->retry_id && s->retry_due-now < j->delay) j->delay=s->retry_due-now;
     for (unsigned n=0; n<count; ++n) {
         unsigned i;
         if (n == (s->slow ? count-1 : 0)) i=0;

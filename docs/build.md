@@ -2,18 +2,18 @@
 
 Use Python 3.11+, a native C compiler and `sh4-linux-gnu-gcc`. The release build used GCC 14.2.0. The official isolated-app kit supplies the runtime headers and linker checks. No QNX SDK or BMW system image is needed.
 
-1. Use the unchanged [0.12.0 SDK](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.0) (`CFW-sdk.zip`) with the original [0.12.5 runtime](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.5) (`CFW-0.12.5-usb.zip`). Check the hashes before extracting the SDK.
+1. Use the unchanged [0.12.0 SDK](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.0) (`CFW-sdk.zip`) with the original [0.12.7 runtime](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.7) (`CFW-0.12.7-usb.zip`). Check the hashes before extracting the SDK.
 2. Set `SDK` to the folder containing `cfw.py`. Leave the installer ZIP intact.
 3. From the project root run the checks and build.
 
 | Upstream file | SHA-256 |
 |---|---|
 | `CFW-sdk.zip` | `eb3dc0c25f38d21693ad9905e62dee4e35e32ba93a1fa0def0519c7474960a04` |
-| `CFW-0.12.5-usb.zip` | `f388c01dbf66f8c7faaa1e32d99da17fb187a9526c99705c1f328731f3638f74` |
+| `CFW-0.12.7-usb.zip` | `f47acebdc650696625840eb4415bd11babdd7d5913d4af4a567973598904fdfd` |
 
 ```sh
 export SDK=/path/to/extracted/SDK
-export STOCK=/path/to/CFW-0.12.5-usb.zip
+export STOCK=/path/to/CFW-0.12.7-usb.zip
 sh tests/test.sh
 python3 tools/build.py --sdk "$SDK" --cfw-usb "$STOCK"
 python3 tests/package.py "$STOCK"
@@ -24,9 +24,9 @@ Omit `--cfw-usb` for just the app. The build runs the SDK's check, build and pac
 
 ## USB upgrades
 
-Keep the app ID stable. Use increasing numeric versions such as `0.2.4` and `0.3.0` in `app/plugin.ini`. A suffix containing letters prevents an automatic update in either direction. The [automatic installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/packaging/installer/copie_scr.plain.sh#L355-L414) checks both version strings. An installed RC2 or RC3 needs one update from the [CFW menu](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/docs/user/using-cfw.md). The combined stick already contains the menu package.
+Keep the app ID stable. Use increasing numeric versions such as `0.2.4` and `0.3.1` in `app/plugin.ini`. A suffix containing letters prevents an automatic update in either direction. The [automatic installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/packaging/installer/copie_scr.plain.sh#L355-L414) checks both version strings. An installed RC2 or RC3 needs one update from the [CFW menu](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/docs/user/using-cfw.md). The combined stick already contains the menu package.
 
-Before release, pass the stock CFW Git checkout containing v0.12.5 and the previous app-only ZIPs to the host test.
+Before release, pass the stock CFW Git checkout containing v0.12.7 and the previous app-only ZIPs to the host test.
 
 ```sh
 python3 tests/usb.py /path/to/cic-plugin-framework "$STOCK" /path/to/earlier/*-app.zip
@@ -79,7 +79,7 @@ If a replacement fails to open or reports a draw error during its fade, the app 
 The app checks the primary controller and then the secondary controller through CFW. A manufacturer job requires a loaded profile at the correct address. Repeated failures back off independently. Loss of the diagnostic session drops the selected profile and its measurement permissions. The last confirmed identity can remain in Diagnostics for troubleshooting.
 
 - After the eligible profile methods fail, Sport Display can try [standard single-value requests](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/core/telemetry.c#L622-L649) at the primary DME. These are `22 F4 0C` for RPM, `22 F4 05` for coolant and `22 F4 5C` for oil. The app checks the service, identifier, length, freshness and range. A working backup can supply just one channel.
-- Two unsuccessful sweeps with an unrecognized primary ID allow standard requests while identification continues. If both ID services time out or explicitly report unsupported requests, a later bounded trial must obtain two valid standard RPM replies before showing RPM or requesting standard temperatures. [CFW can hold further requests after a timeout](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/src/diag/diagd.c#L309-L322). A silent controller may remain unreachable.
+- Two unsuccessful sweeps with an unrecognized primary ID allow standard requests while identification continues. If both ID services time out or explicitly report unsupported requests, a later bounded trial must obtain two valid standard RPM replies before showing RPM or requesting standard temperatures. [CFW can hold further requests after a timeout](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/src/diag/diagd.c#L395-L410). A silent controller may remain unreachable.
 - An exact profile may supply voltage after all three usual sources fail. A successful alternative is kept. Cluster fuel and voltage have independent retry timers. No speed or range reading authorizes a diagnostic job.
 - The profile parser restricts individual KWP F0 jobs to one measurement. Sport Display checks the exact returned width. A separate N55 path handles the explicitly grouped reply.
 
@@ -100,7 +100,7 @@ Model 236 accepts an exact tag followed by a 16- or 32-bit unsigned distance up 
 
 When a moving tagged event expires, an identified Bosch MEVD174K can request speed independently. It tries [Sport Data’s 22 F4 0D](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/e5e4247ce2204971ac0926ff6c3200cd5adf3dda/src/core/telemetry.c#L656), then [MEVD174K IVKMH 5AB1](https://github.com/emdzej/ediabasx-docs-sgbd/blob/b644de8fbfbb4b207f57794e3c7894dc1dc58627/docs/sgbd/mevd174k.md#L14781) directly and via a single-value KWP block. The latter measurement is an unsigned word in 1/128 km/h. Vehicle support for each method needs confirmation. Samples expire after 750 ms. A successful method is reused after 200 ms. Three failed reads trigger a 30-second pause. No extra requests run while receiving tagged zero.
 
-If both protocols time out on both engine addresses, one bounded round of KWP and, if necessary, UDS group identification can prompt an immediate individual retry. A group reply alone never activates a decoder. [CFW 0.12.5](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.5/src/diag/moip.c#L419-L497) selects the route and may use a second session for other controllers. Sport Display logs an engine probe when one is available. A later individual identification determines the profile. See [diagnostic transport options](transport.md).
+If both protocols time out on both engine addresses, one bounded round of KWP and, if necessary, UDS group identification can prompt an immediate individual retry. A group reply alone never activates a decoder. [CFW 0.12.7](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/src/diag/moip.c#L419-L497) selects the route and may use a second session for other controllers. Sport Display logs an engine probe when one is available. A later individual identification determines the profile. See [diagnostic transport options](transport.md).
 
 ## Updating Live Monitor
 
@@ -121,6 +121,28 @@ The original runtime and Live Monitor both carry PolyForm Noncommercial 1.0.0. R
 
 Run `python3 tests/docs.py` to check the two README files, local links, graphics inventory and performance figures. Set `SANITIZE=1` when running the native tests to enable AddressSanitizer. The decoder suite also enables UndefinedBehaviorSanitizer. The checks use synthetic ECU replies, including malformed replies and an unavailable car. The display test holds one diagnostic for four seconds, delays worker dispatch and completion separately, and exercises a rejected job and a failed theme load. Run `sh tests/load.sh` to check cleanup after interrupted canvas and font loads.
 
-Run `sh tests/dispatch.sh /path/to/cic-plugin-framework` with the stock 0.12.5 checkout to test worker handoff on two threads. Set `TSAN=1` for ThreadSanitizer. The test uses the stock host queue and lock, with numbered draws to detect dropped, repeated or reordered work.
+Run `sh tests/dispatch.sh /path/to/cic-plugin-framework` with the stock 0.12.7 checkout to test worker handoff on two threads. Set `TSAN=1` for ThreadSanitizer. The test uses the stock host queue and lock, with numbered draws to detect dropped, repeated or reordered work.
 
 The optional `Sport-Display-0.2.4-traces.zip` contains numerical traces and reference counts in `standard` and `turbo`. Run `python3 tools/measure.py` with each directory as its argument to reproduce the [two tables](performance.md). To package the original lab traces use `python3 tools/traces.py /path/to/raw-traces`. These tools audit the recorded rendering runs. Generating new instruction traces requires the separate emulator lab.
+
+## Standalone mtp03 test
+
+The [manual test](mtp03.md) builds independently of the dashboard. Use the same GCC 14.2.0 cross compiler as above, Python 3.11+, a host C compiler, GNU make and the verified [GNU binutils 2.43.1 archive](https://sourceware.org/pub/binutils/releases/binutils-2.43.1.tar.xz). Choose a new prefix without spaces. The bootstrap checks the archive SHA-256 before extracting it. Run the first command once.
+
+```sh
+sh tools/build_nto.sh /path/to/binutils-2.43.1.tar.xz "$HOME/.local/sport-nto-2.43.1"
+export PATH="$HOME/.local/sport-nto-2.43.1/bin:$PATH"
+SANITIZE=1 sh tests/mtp.sh
+python3 tools/build_probe.py --cfw-usb "$STOCK"
+python3 tests/probe_usb.py /path/to/cic-plugin-framework /path/to/CFW-0.12.7-usb.zip dist/Sport-Display-0.3.1-mtp03-test.zip
+```
+
+The USB test needs the dashboard app ZIP in `dist/` and a checkout of the matching CFW tag. To rerun the same cases using the actual SH-4 objects with mocked OS calls, use `python3 tests/mtp/sh4.py /path/to/sh-elf-run --cfw-usb "$STOCK"` with GNU sim from GDB 15.2 built for `sh-elf`. The simulator does not load the QNX executable.
+
+GCC emits freestanding little-endian SH-4 assembly. GNU tools for `sh-unknown-nto` assemble and link it with the [startup code](../probe/NOTICE.md). Temporary symbol tables provide link-time imports only. The package builder checks the executable type, QNX interpreter, load segments, dynamic dependencies, relocations and exact import list. The target supplies `libc.so.2` and `libsocket.so.2`.
+
+The probe starts a 30-second watchdog using [pthread_create](https://www.qnx.com/developers/docs/6.3.2/neutrino/lib_ref/p/pthread_create.html), the monotonic clock, short sleeps and [_exit](https://www.qnx.com/developers/docs/6.3.2/neutrino/lib_ref/e/_exit.html). The builder verifies both runtime lookups against the original `CFW/cicfw-app` in the pinned installer. The probe resolves those two names from the loaded process and stops before opening a channel if either is absent or thread creation fails. [CFW's app host](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/src/app/host.c) imports both functions. The watchdog covers a stalled open, messaging, cleanup or report write. It cannot recover from a failure before process startup.
+
+To check the direct imports independently, extract `plugins/sport-mtp-test/mtp-test` from the test ZIP and use `python3 tools/verify_sh4_elf.py --exec /path/to/mtp-test` in [Sport Data at 38fd8459](https://github.com/wangshihao0726-lang/bmw-cic-sport-data/blob/38fd8459d28dad42efdf0e171bb5afa7a91427bd/tools/verify_sh4_elf.py). This check does not inspect runtime lookups. The project builder separately checks those names and the pinned host binary.
+
+See the [shared diagnostic service experiment](hybrid.md) for the independent host integration and its target-toolchain requirements.

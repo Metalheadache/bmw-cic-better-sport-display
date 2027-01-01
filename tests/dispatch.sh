@@ -3,7 +3,7 @@
 # The source fragments stay in a temporary file on the build machine.
 set -eu
 : "${SDK:?Set SDK to the extracted CFW SDK directory}"
-host="${1:?Pass the stock CFW 0.12.5 source directory}/src/app/host.c"
+host="${1:?Pass the stock CFW 0.12.7 source directory}/src/app/host.c"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 sed -n '

@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define SPORT_DISPLAY_VERSION "0.3.0"
+#define SPORT_DISPLAY_VERSION "0.3.1"
 enum { DIAG_OK=0x74dcc2, DIAG_SPLIT=550, DIAG_LEFT=44, DIAG_RIGHT=594 };
 enum { LINK_ROW, NET_ROW, PROBE_ROW, MATCH_ROW, PROFILE_ROW, ECU_ROW, DETAIL_ROWS };
 static const Signal diag_signals[]={RPM,OIL,CLT,VOLT,FUEL,SPEED,RANGE};

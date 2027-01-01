@@ -1,0 +1,125 @@
+--- a/src/diag/moip.c
++++ b/src/diag/moip.c
+@@ -195,4 +195,7 @@
+ }
+
++#include "api.h"
++#include "native.inc"
++
+ /* Registry frame already validated by cicfw_moip_parse: keep the 06/xx instances. */
+ static void track_models(CicFwMoip *m, unsigned len, int change)
+@@ -213,5 +216,7 @@
+     Sock s = (Sock)m->sock;
+     unsigned len;
+-    int r = xfer(s, m->rx, 4, 0, deadline);
++    int r;
++    if (m == native.owner) return native_event(m, ev, deadline);
++    r = xfer(s, m->rx, 4, 0, deadline);
+     if (r <= 0) return r;
+     len = (unsigned)m->rx[0] << 8 | m->rx[1];
+@@ -247,5 +252,7 @@
+     CicFwMoip *m = (CicFwMoip *)ctx;
+     if (!m) return;
+-    if (m->sock >= 0) {
++    if (m == native.owner) {
++        native_close();
++    } else if (m->sock >= 0) {
+         CLOSESOCK((Sock)m->sock);
+ #ifdef _WIN32
+@@ -343,4 +350,5 @@
+     if (k < 0) return -1;
+     m->most_error = 0; m->most_info = 0;
++    if (m == native.owner) return native_tx(buf, (unsigned)k, deadline);
+     return xfer((Sock)m->sock, buf, (unsigned)k, 1, deadline) == 1 ? 0 : -1;
+ }
+--- a/src/diag/diagd.c
++++ b/src/diag/diagd.c
+@@ -218,4 +218,6 @@
+ }
+
++#include "policy.inc"
++
+ /* An ECU whose reads are lost while the session works for others. -1 = none. */
+ static int silent_ecu(cicfw_u32 searched)
+@@ -236,5 +238,7 @@
+     static char note[400];
+     int ecu;
+-    if (m->sock >= 0 && cicfw_clock_ms() - searched >= ROUTE_AGAIN_MS &&
++    if (m->sock >= 0 && route.change) {
++        cicfw_moip_close(m);
++    } else if (m->sock >= 0 && cicfw_clock_ms() - searched >= ROUTE_AGAIN_MS &&
+         ((!routes.main && !heard && silences >= ROUTE_SILENCES) || (engine_silent && !routes.engine))) {
+         note_log("searching the route again: tester=%02X engine_silent=%d", m->tester, engine_silent);
+@@ -265,9 +269,5 @@
+         if (!routes.main) memset(via, 0, sizeof via);
+         note[0] = 0;
+-        rc = cicfw_moip_open_routes(m, moip_port, prefer, &routes, 8000u, note, sizeof note);
+-        if (rc == -1) { /* a broken connection is worth a second try */
+-            note[0] = 0;
+-            rc = cicfw_moip_open_routes(m, moip_port, prefer, &routes, 8000u, note, sizeof note);
+-        }
++        rc = route_open(m, note, sizeof note);
+         was_refused = rc != 0;
+         refused = searched = cicfw_clock_ms();
+@@ -309,4 +309,5 @@
+ {
+     if (m == &second) return;
++    route_missed(m, target, ident);
+     if (!deaf++) deaf_since = cicfw_clock_ms();
+     if (!reads[target].missed++) {
+@@ -369,4 +370,5 @@
+         } else if (!echoes(req, f)) continue;
+         heard = 1;
++        if (!a->nrc) route_success(m, target, req, ident, f);
+         answered(m, target, ident);
+         if (!routes.main) routes.main = m->tester;
+@@ -388,4 +390,5 @@
+     return 2;
+ lost:
++    route_lost(m);
+     failed(a, CICFW_DIAGC_LOST, "ecu=%02X service=%02X connection lost net=%d", target, req[0], m->network);
+     cicfw_moip_close(m);
+@@ -459,4 +462,5 @@
+         return;
+     }
++    if (!ready(m, a)) { a->result = -1; return; }
+     for (at = 2; at < j->size; at += 1u + j->key[at]) {
+         const unsigned char *req = j->key + at + 1;
+@@ -470,5 +474,4 @@
+             break;
+         }
+-        if (!ready(m, a)) { a->result = -1; return; }
+         use = m;
+         if (via[target] == 2u && !(use = body_session())) {
+@@ -562,7 +565,10 @@
+         }
+         if (!j) {
+-            if (cicfw_clock_ms() - used >= RELEASE_MS) {
++            if ((m.sock >= 0 || second.sock >= 0) && cicfw_clock_ms() - used >= RELEASE_MS) {
++                pthread_mutex_unlock(&mx);
+                 if (m.sock >= 0) cicfw_moip_close(&m);
+                 if (second.sock >= 0) cicfw_moip_close(&second);
++                pthread_mutex_lock(&mx);
++                continue;
+             }
+             wait_ms(&work, 1000u);
+@@ -752,5 +758,13 @@
+     signal(SIGHUP, SIG_IGN);
+ #endif
++#ifndef HYBRID_TEST
++    if (route_config("/mnt/hbdebug/cicfw/sport.route") || route_config("/fs/usb0/SPORT.ROUTE")) route.mode = STANDARD;
++#endif
+     for (i = 1; i + 1 < argc; i += 2) {
++        if (!strcmp(argv[i], "-m") && route_mode(argv[i + 1])) return 3;
++#ifdef HYBRID_TEST
++        if (!strcmp(argv[i], "-n")) route.port = (unsigned)atoi(argv[i + 1]);
++        if (!strcmp(argv[i], "-c") && route_config(argv[i + 1])) return 3;
++#endif
+         if (!strcmp(argv[i], "-p")) moip_port = (unsigned)atoi(argv[i + 1]);
+         else if (!strcmp(argv[i], "-l")) port = (unsigned)atoi(argv[i + 1]);
+@@ -786,4 +800,5 @@
+             if (!ok) cf_sock_close(s);
+         }
++        if (hybrid_stalled()) _exit(124);
+         pthread_mutex_lock(&mx);
+         idle = !clients && cicfw_clock_ms() - last_use >= EXIT_MS;
