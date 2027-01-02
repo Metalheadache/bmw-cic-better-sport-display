@@ -4,7 +4,7 @@ Use Python 3.11+, a native C compiler and `sh4-linux-gnu-gcc`. The release build
 
 1. Use the unchanged [0.12.0 SDK](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.0) (`CFW-sdk.zip`) with the original [0.12.7 runtime](https://github.com/josemalm32/cic-plugin-framework/releases/tag/v0.12.7) (`CFW-0.12.7-usb.zip`). Check the hashes before extracting the SDK.
 2. Set `SDK` to the folder containing `cfw.py`. Leave the installer ZIP intact.
-3. From the project root run the checks and build.
+3. Add GNU binutils 2.43.1 for `sh-unknown-nto` to `PATH`. The [bootstrap instructions](#standalone-mtp03-test) below also apply to Sport Link. From the project root run the checks and build.
 
 | Upstream file | SHA-256 |
 |---|---|
@@ -20,11 +20,26 @@ python3 tests/package.py "$STOCK"
 (cd dist && shasum -a 256 -c SHA256SUMS)
 ```
 
-Omit `--cfw-usb` for just the app. The build runs the SDK's check, build and package steps in an isolated staging folder, then verifies each file against the staged input or receipt. The combined ZIP appends the same app to the stock archive. The package test exercises the pinned CFW package manager inside a temporary folder. It never invokes the USB bootstrap. Append a previous app-only ZIP to test the package worker directly.
+Both outputs require `--cfw-usb` to verify the ABI and imports of the launcher and helper. The build runs the SDK's check, build and package steps in an isolated staging folder, then verifies each file against the staged input or receipt. The builder then adds the separate Sport Link plugin to both archives. The combined ZIP preserves every stock entry. The package test exercises the pinned CFW package manager inside a temporary folder. It never invokes the USB bootstrap. Append a previous app-only ZIP to test the package worker directly.
+
+## Sport Link tests
+
+Set `CFW` to a clean 0.12.7 checkout at `04f5e782d31370ae34793741cfe1baa986d2d863` and `PREVIOUS` to the published 0.3.1 app ZIP. The simulator argument to the two shell scripts is optional. Use an empty output directory.
+
+```sh
+export SANITIZE=1
+sh tests/companion/client.sh
+sh tests/companion/launcher.sh /path/to/sh-elf-run
+sh tests/companion/transport.sh /path/to/sh-elf-run
+python3 tests/companion/integration.py --cfw "$CFW" --sdk "$SDK" --out /tmp/sport-link-tests
+python3 tests/companion/installer.py --cfw "$CFW" --stock "$STOCK" --previous "$PREVIOUS"     --app dist/Sport-Display-0.3.2-app.zip --combined dist/Sport-Display-0.3.2-with-CFW-0.12.7.zip
+```
+
+The integration test runs the stock client, worker, data-file APIs and service against a real helper process on the host. Loopback peers supply synthetic ECU replies and stand in for QNX messaging. Separate SH-4 tests exercise the launcher and transport with system calls mocked. None of these tests runs a physical CIC or the QNX loader.
 
 ## USB upgrades
 
-Keep the app ID stable. Use increasing numeric versions such as `0.2.4` and `0.3.1` in `app/plugin.ini`. A suffix containing letters prevents an automatic update in either direction. The [automatic installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/packaging/installer/copie_scr.plain.sh#L355-L414) checks both version strings. An installed RC2 or RC3 needs one update from the [CFW menu](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/docs/user/using-cfw.md). The combined stick already contains the menu package.
+Keep both plugin IDs stable and match versions in `companion/plugin.ini` and `app/plugin.ini`. Use increasing numeric versions such as `0.2.4` and `0.3.2` in `app/plugin.ini`. A suffix containing letters prevents an automatic update in either direction. The [automatic installer](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/packaging/installer/copie_scr.plain.sh#L355-L414) checks both version strings. An installed RC2 or RC3 needs one update from the [CFW menu](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/docs/user/using-cfw.md). The combined stick already contains the menu package.
 
 Before release, pass the stock CFW Git checkout containing v0.12.7 and the previous app-only ZIPs to the host test.
 
@@ -134,7 +149,7 @@ sh tools/build_nto.sh /path/to/binutils-2.43.1.tar.xz "$HOME/.local/sport-nto-2.
 export PATH="$HOME/.local/sport-nto-2.43.1/bin:$PATH"
 SANITIZE=1 sh tests/mtp.sh
 python3 tools/build_probe.py --cfw-usb "$STOCK"
-python3 tests/probe_usb.py /path/to/cic-plugin-framework /path/to/CFW-0.12.7-usb.zip dist/Sport-Display-0.3.1-mtp03-test.zip
+python3 tests/probe_usb.py /path/to/cic-plugin-framework /path/to/CFW-0.12.7-usb.zip dist/Sport-Display-0.3.2-mtp03-test.zip
 ```
 
 The USB test needs the dashboard app ZIP in `dist/` and a checkout of the matching CFW tag. To rerun the same cases using the actual SH-4 objects with mocked OS calls, use `python3 tests/mtp/sh4.py /path/to/sh-elf-run --cfw-usb "$STOCK"` with GNU sim from GDB 15.2 built for `sh-elf`. The simulator does not load the QNX executable.

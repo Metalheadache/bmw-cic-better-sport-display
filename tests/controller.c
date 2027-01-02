@@ -14,6 +14,8 @@ extern int port_ready(void);
 extern int port_restart(void);
 extern int port_menu(void),port_save_error(void);
 extern int port_diagnostics(void);
+extern void port_transport(const char *);
+extern const char *port_heading(void);
 extern const char *port_connection(void),*port_channel(unsigned i);
 extern unsigned port_view(void),port_stored(void),port_edit(void);
 extern int subscribed,peak_resets,options_bytes,fail_write,options_writes;
@@ -219,6 +221,12 @@ static void verify_menu_paint(void){
         }
     }
 }
+static void check_transport(const char *name){
+    const char *header=port_heading();
+    size_t n=strlen(header),len=strlen(name);
+    assert(n>len && !strcmp(header+n-len,name));
+    assert(lv_txt_get_width(header,n,&lv_font_montserrat_14,2,LV_TEXT_FLAG_NONE)<=380);
+}
 static void diagnostic_regression(void){
     unsigned writes=options_writes;
     int face=port_layout();
@@ -228,6 +236,7 @@ static void diagnostic_regression(void){
     car=0;
     route_error=CFW_CAR_OPEN+1;
     route_note="; FA open=-1 net=-1";
+    port_transport("MOIP");
     api->visible(1);step(105);
     send(CICFW_KEY_UP,1);step(3);
     send(CICFW_KEY_CW,3);send(CICFW_KEY_PUSH,1);step(1);
@@ -236,6 +245,7 @@ static void diagnostic_regression(void){
     memcpy(menu,screen,sizeof screen);
     send(CICFW_KEY_RIGHT,1);step(1);
     assert(port_diagnostics()==1 && !strcmp(port_connection(),"OPEN FAILED  81"));
+    check_transport("MOIP");
     for(unsigned i=0;i<7;i++)assert(!strcmp(port_channel(i),i<5?"OFFLINE":"LIVE"));
     verify_menu_paint();
     /* Hold exactly what was on screen. Background polling can recover
@@ -243,6 +253,7 @@ static void diagnostic_regression(void){
     send(CICFW_KEY_PUSH,1);step(1);verify_menu_paint();
     assert(port_diagnostics()==2);
     unsigned queries=calls;
+    port_transport("MTP03");
     route_error=0;
     route_note="; FA reply=12";
     send(CICFW_KEY_CW,4);send(CICFW_KEY_UP,1);send(CICFW_KEY_DOWN,1);
@@ -250,13 +261,25 @@ static void diagnostic_regression(void){
     step(280);
     assert(calls>queries && !flushed && !memcmp(expected,screen,sizeof screen));
     assert(port_edit()==UNIT_F && !strcmp(port_channel(0),"OFFLINE"));
+    check_transport("MOIP");
     send(CICFW_KEY_PUSH,1);step(1);
     assert(port_diagnostics()==1 && !strcmp(port_connection(),"OPEN"));
+    check_transport("MTP03");
     assert(!strcmp(port_channel(0),"LIVE") && flushed<WIDTH*HEIGHT/2);
     verify_menu_paint();
     flushed=0;step(55);assert(!flushed);
+    /* Transport alone can change. Refresh the heading only, and make sure
+       shorter labels erase the previous ink without clipping the hold tag. */
+    const char *routes[]={"MTP03 TRY",NULL,"MOIP"};
+    for(unsigned i=0;i<3;++i){
+        flushed=0;port_transport(routes[i]);step(26);
+        check_transport(routes[i]?routes[i]:"--");
+        /* LVGL expands each side of the invalidation area by 5 px. */
+        assert(flushed && flushed<=390*52);
+        verify_menu_paint();
+    }
     /* Expired engine samples change only the affected cells. */
-    stall=1;step(55);stall=0;
+    flushed=0;stall=1;step(55);stall=0;
     assert(!strcmp(port_channel(0),"STALE") && flushed && flushed<WIDTH*HEIGHT/4);
     verify_menu_paint();
     step(55);assert(!strcmp(port_channel(0),"LIVE"));

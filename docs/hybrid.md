@@ -1,6 +1,6 @@
 # Two diagnostic routes in one service
 
-**Development only.** The 0.3.1 dashboard uses the original CFW service. The [optional one-shot test](mtp03.md) checks engine identification and RPM separately. The service described here is a source patch for developers. No installer applies it.
+**Development only.** The 0.3.2 dashboard uses the original CFW service and a [separate companion](transport.md) for native recovery. The [optional one-shot test](mtp03.md) checks engine identification and RPM separately. The service described here is a source patch for developers. No installer applies it.
 
 ## How requests reach the car
 

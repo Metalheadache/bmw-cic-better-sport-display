@@ -45,7 +45,7 @@ static int channel_recv(Byte *data, unsigned cap, cicfw_u32 deadline)
 }
 #else
 /* Local Neutrino names, never a TCP proxy on target. */
-#ifndef HYBRID_CHANNEL_TEST
+#if !defined(HYBRID_CHANNEL_TEST) && !defined(SPORT_MTP_COMPANION)
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #endif
@@ -60,8 +60,14 @@ static int channel_open(unsigned port, cicfw_u32 deadline)
 {
     (void)port;
     if (channel_fault || rx_id >= 0 || tx_id >= 0 || left_ms(deadline) <= 0) return -1;
+#ifdef SPORT_MTP_COMPANION
+    if (!mt_allowed()) return -1;
+#endif
     rx_id = name_open("mtp03-out", 0);
     if (rx_id < 0) return -1;
+#ifdef SPORT_MTP_COMPANION
+    if (!mt_allowed()) { channel_close(); return -1; }
+#endif
     if (left_ms(deadline) > 0) tx_id = name_open("mtp03-in", 0);
     if (tx_id >= 0 && left_ms(deadline) > 0) return 0;
     channel_close();

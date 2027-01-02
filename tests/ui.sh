@@ -26,6 +26,7 @@ HOOK
 cat > "$tmp/app.c" <<'HOOK'
 #define live_turbo test_subscription
 #define live_reset_peak test_reset
+#define live_status test_status
 HOOK
 cat app/app.c >> "$tmp/app.c"
 cat >> "$tmp/app.c" <<'HOOK'
@@ -34,6 +35,7 @@ int port_ready(void){return work.ready;}
 int port_restart(void){return restart||first||prefs.open||prefs.panel;}
 int port_menu(void){return !!prefs.panel;}
 int port_diagnostics(void){return prefs.diagnostics ? 1+prefs.held : 0;}
+const char *port_heading(void){return page.heading;}
 const char *port_connection(void){return page.detail[LINK_ROW].value;}
 const char *port_channel(unsigned i){return page.channel[i].value;}
 int port_save_error(void){return prefs.error;}
@@ -42,6 +44,15 @@ unsigned port_stored(void){return read_preferences();}
 unsigned port_edit(void){return prefs.edit;}
 #undef live_turbo
 #undef live_reset_peak
+#undef live_status
+extern void live_status(LiveStatus *);
+static int override_link;
+static const char *link_label;
+void port_transport(const char *s){override_link=1;link_label=s;}
+void test_status(LiveStatus *s){
+    live_status(s);
+    if(override_link)s->transport=link_label;
+}
 extern void live_turbo(int);
 extern void live_reset_peak(void);
 int subscribed,peak_resets;

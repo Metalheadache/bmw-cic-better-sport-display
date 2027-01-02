@@ -1,4 +1,4 @@
-# Sport Display MTP Test · 0.3.1
+# Sport Display MTP Test · 0.3.2
 
 [简体中文](#简体中文)
 
@@ -8,9 +8,9 @@ This optional test checks whether the CIC's native mtp03 channel can identify th
 
 ### Compare the two routes
 
-1. Park outside and leave the engine idling. Open Sport Display 0.3.1, tilt up for Settings and right for [Diagnostics](diagnostics.md). Wait 60 seconds and photograph the page. Record the installed CFW version.
+1. Park outside and leave the engine idling. Open Sport Display 0.3.2, tilt up for Settings and right for [Diagnostics](diagnostics.md). Wait 60 seconds and photograph the page. Record the installed CFW version.
 2. Close Sport Display and all diagnostic clients, including any background logging or monitoring clients. If they need to stay active, skip this test.
-3. Extract **only** `Sport-Display-0.3.1-mtp03-test.zip` to an empty FAT32 USB stick. Check that `MTP03.OK` and `plugins/` are at the root. Leave the marker unchanged. Insert the stick into the glovebox USB port.
+3. Extract **only** `Sport-Display-0.3.2-mtp03-test.zip` to an empty FAT32 USB stick. Check that `MTP03.OK` and `plugins/` are at the root. Leave the marker unchanged. Insert the stick into the glovebox USB port.
 4. Go to **Settings → CFW → Install and manage apps → + Sport Display MTP Test**. Restart if prompted. Keep the stick connected.
 5. Wait at least **70 seconds** after the last diagnostic client closes. Choose **Vehicle Information → Sport Display MTP Test → Open** once. No gauge screen appears. Leave other diagnostic apps closed and wait **40 seconds**.
 6. Read `MTP03.TXT` at the USB root. Share the last complete block from `BEGIN` through `END` with the photo. The test reports status, ECU identifiers and RPM. It saves no VIN or raw messages. Remove the test from **Install and manage apps** when finished.
@@ -37,9 +37,9 @@ Only the engine controller is queried. Requests are limited to identification an
 
 **仅供原版 CFW 0.12.7 测试。** 上游将此版本标记为预发布版。工具已通过模拟测试，仍需在实车上确认能否加载、连接和读取数据。再次测试前，请将 U 盘上原有的 `MTP03.TXT` 备份到电脑，再删除 U 盘上的旧记录。
 
-1. 在室外停车，保持发动机怠速。打开 Sport Display 0.3.1，向上推旋钮进入设置，再向右推进入 [Diagnostics](diagnostics.md#简体中文)。等 60 秒后拍照，记下 CFW 版本。
+1. 在室外停车，保持发动机怠速。打开 Sport Display 0.3.2，向上推旋钮进入设置，再向右推进入 [Diagnostics](diagnostics.md#简体中文)。等 60 秒后拍照，记下 CFW 版本。
 2. 退出 Sport Display 和其他诊断软件，包括后台记录或监控程序。如果必须保持运行，请跳过本次测试。
-3. 将 `Sport-Display-0.3.1-mtp03-test.zip` 单独解压到空白 FAT32 U 盘根目录。确认根目录中有 `MTP03.OK` 和 `plugins/`，请勿修改标记文件。插入手套箱 USB 接口。
+3. 将 `Sport-Display-0.3.2-mtp03-test.zip` 单独解压到空白 FAT32 U 盘根目录。确认根目录中有 `MTP03.OK` 和 `plugins/`，请勿修改标记文件。插入手套箱 USB 接口。
 4. 打开 **设置 → CFW → Install and manage apps → + Sport Display MTP Test**。如有提示，请重启车机。保持 U 盘连接。
 5. 距上一个诊断程序退出至少 **70 秒**后，选择 **车辆信息 → Sport Display MTP Test → Open**，只打开一次。此时不会显示仪表画面。等待 **40 秒**，期间不要打开其他诊断软件。
 6. 在 U 盘根目录打开 `MTP03.TXT`，将最后一段从 `BEGIN` 到 `END` 的完整内容和之前的照片一起发给我们。报告只记录状态、电脑识别信息和转速，不保存车架号或原始报文。测试结束后可在安装管理菜单中卸载工具。

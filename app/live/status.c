@@ -15,6 +15,17 @@ void status_reset(void) {
     rank=completed=offline=0;
 }
 
+/* Cluster broadcasts have independent lifetimes across transport changes. */
+void status_reset_route(void) {
+    const char *speed=last.speed_event, *range=last.range_event;
+    const char *speed_state=last.reading[SPEED], *range_state=last.reading[RANGE];
+    status_reset();
+    last.speed_event=speed;
+    last.range_event=range;
+    last.reading[SPEED]=speed_state;
+    last.reading[RANGE]=range_state;
+}
+
 static void reset_id(const char *state) {
     rank=0;
     last.match=state;

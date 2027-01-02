@@ -1,4 +1,4 @@
-"""Build a stock CFW isolated app and optionally assemble the combined USB ZIP."""
+"""Build the isolated app, native companion and both USB packages for stock CFW."""
 import argparse
 import configparser
 import hashlib
@@ -81,19 +81,23 @@ def assemble(stock, app, path):
     require(not framework.keys() & app.keys(), "Overlapping paths")
     # Preserve every original framework entry, including its file attributes.
     shutil.copyfile(stock, path)
+    append(path, app)
+    require(files(path) == {**framework, **app}, "Merged ZIP verification failed")
+
+
+def append(path, app):
     with zipfile.ZipFile(path, "a") as combined:
         for name, data in app.items():
             info = zipfile.ZipInfo(name)
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             combined.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
-    require(files(path) == {**framework, **app}, "Merged ZIP verification failed")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk", type=Path, required=True)
-    parser.add_argument("--cfw-usb", type=Path)
+    parser.add_argument("--cfw-usb", type=Path, required=True)
     args = parser.parse_args()
     cfg = configparser.ConfigParser()
     cfg.read(APP / "plugin.ini")
@@ -114,12 +118,16 @@ def main():
             subprocess.run(command, check=True)
         package = project / "dist" / (ID + ".zip")
         entries = verify(package, project)
+        from build_link import build as build_link
+        companion = build_link(Path(tmp), args.cfw_usb, args.sdk, version)
+        append(package, companion)
+        entries.update(companion)
+        require(files(package) == entries, "Companion ZIP verification failed")
         base = f"Sport-Display-{version}"
         outputs = {base + "-app.zip": package}
-        if args.cfw_usb:
-            path = Path(tmp) / "first.zip"
-            assemble(args.cfw_usb, entries, path)
-            outputs[base + f"-with-CFW-{CFW_VERSION}.zip"] = path
+        path = Path(tmp) / "first.zip"
+        assemble(args.cfw_usb, entries, path)
+        outputs[base + f"-with-CFW-{CFW_VERSION}.zip"] = path
         sums = ""
         for name, path in outputs.items():
             shutil.copyfile(path, DIST / name)

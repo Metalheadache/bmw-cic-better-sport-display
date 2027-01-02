@@ -31,6 +31,7 @@ typedef struct {
     } info;
 } Observation;
 void status_reset(void);
+void status_reset_route(void);
 void status_complete(const Observation *event, uint32_t now, int clear);
 void status_sample(Signal id);
 void status_hmi(Signal id, unsigned mode);

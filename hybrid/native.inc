@@ -6,7 +6,12 @@ static struct {
     unsigned gmtp, local, physical, destination, devices[5];
     Byte frame[4096];
 } native;
+#ifdef SPORT_MTP_COMPANION
+/* Standalone worker has a process-level guard and an app lease. */
+#include "../companion/mt_guard.inc"
+#else
 #include "guard.inc"
+#endif
 static const Byte testers[] = {0xf7,0xfa,0xf2,0xf4,0xf0};
 
 static unsigned be16(const Byte *b) { return (unsigned)b[0] * 256u + b[1]; }
@@ -127,11 +132,16 @@ static int native_ident(CicFwMoip *m, unsigned target)
 int hybrid_native_open(CicFwMoip *m, unsigned port, unsigned avoid, unsigned *identified)
 {
     cicfw_u32 start = cicfw_clock_ms();
-    unsigned attempt, tried = 0, k, guard;
+    unsigned attempt, tried = 0, k, rank, first = 0, guard;
     Byte hello[] = {0,8,6,0xdb,0,1,0,2}, ready[] = {0,4,1,9}, reg[] = {0,8,1,0,5,6,0,0};
     CicFwMoipEvent ev;
     if (native.owner || m->sock >= 0) return -1;
     *identified = 0;
+#ifdef SPORT_MTP_COMPANION
+    /* Two routes may both answer ID but never yield a measurement.
+     * Continue through the list instead of alternating the first two. */
+    for (k = 0; k < sizeof testers; ++k) if (testers[k] == avoid) first = k + 1;
+#endif
     for (attempt = 0; attempt < sizeof testers; attempt++) {
         cicfw_u32 until = cicfw_clock_ms()+2500u;
         unsigned fallback = sizeof testers, device;
@@ -149,13 +159,16 @@ int hybrid_native_open(CicFwMoip *m, unsigned port, unsigned avoid, unsigned *id
         for (guard = 0; guard < 1024; guard++) {
             if (native_event(m, &ev, until) <= 0 || m->network == 0) goto fail;
             if (!m->snapshot || m->network != 1) continue;
-            for (k = 0; k < sizeof testers; k++) {
-                unsigned id = testers[k];
+            for (rank = 0; rank < sizeof testers; rank++) {
+                unsigned id;
+                k = first + rank;
+                if (k >= sizeof testers) k -= sizeof testers;
+                id = testers[k];
                 if ((tried & (1u << k)) || !(m->models[id>>3] & (1u << (id&7u)))) continue;
                 if (id != avoid) break;
                 fallback = k;
             }
-            if (k == sizeof testers) k = fallback;
+            if (rank == sizeof testers) k = fallback;
             if (k < sizeof testers) break;
             if (attempt) goto fail;
         }

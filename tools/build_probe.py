@@ -95,7 +95,7 @@ def build(folder, version, stock):
     return exe.read_bytes()
 
 
-def verify(exe):
+def verify(exe, imports=IMPORTS):
     """Reject a Linux image, unexpected startup ABI or unreviewed imports."""
     header = run(TARGET+"readelf", "-hW", exe)
     require(all(key in header for key in ["ELF32", "little endian", "EXEC (Executable",
@@ -109,12 +109,13 @@ def verify(exe):
         require("W" not in flags or "E" not in flags, "Writable code")
         require(int(row[-1],16)==4096, "Wrong page size")
     dyn = run(TARGET+"readelf", "-dW", exe)
-    require(set(re.findall(r"Shared library: \[(.*?)\]", dyn))==set(IMPORTS), "QNX library set")
+    require(set(re.findall(r"Shared library: \[(.*?)\]", dyn))==set(imports), "QNX library set")
     require("(HASH)" in dyn and "(JMPREL)" in dyn and "RELA" in dyn and "NOW" in dyn and
             not any(x in dyn for x in ["TEXTREL","RUNPATH","RPATH","GLIBC"]), "Dynamic ABI")
     symbols = run(TARGET+"readelf", "--dyn-syms", "-W", exe)
     required = set(re.findall(r"\bUND +([\w.@]+)", symbols))
-    wanted = set(IMPORTS["libc.so.2"]) | {s+"@libsocket.so.2" for s in IMPORTS["libsocket.so.2"]}
+    wanted = {s+"@libsocket.so.2" if lib=="libsocket.so.2" else s
+              for lib, names in imports.items() for s in names}
     require(required == wanted, "Unexpected imports: " + repr(required ^ wanted))
     reloc = run(TARGET+"readelf", "-rW", exe)
     require(set(re.findall(r"R_SH_\w+",reloc))=={"R_SH_JMP_SLOT"}, "Unexpected relocation")

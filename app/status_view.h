@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define SPORT_DISPLAY_VERSION "0.3.1"
+#define SPORT_DISPLAY_VERSION "0.3.2"
 enum { DIAG_OK=0x74dcc2, DIAG_SPLIT=550, DIAG_LEFT=44, DIAG_RIGHT=594 };
 enum { LINK_ROW, NET_ROW, PROBE_ROW, MATCH_ROW, PROFILE_ROW, ECU_ROW, DETAIL_ROWS };
 static const Signal diag_signals[]={RPM,OIL,CLT,VOLT,FUEL,SPEED,RANGE};
@@ -18,6 +18,7 @@ typedef struct {
 } StatusField;
 typedef struct {
     StatusField detail[DETAIL_ROWS], channel[DIAG_CHANNELS];
+    char heading[56];
     const char *speed_event, *range_event;
     unsigned held, historical;
 } StatusPage;
@@ -53,6 +54,8 @@ static void diagnostic_reading(StatusField *f,const LiveStatus *s,Signal id){
     else status_field(f,value,error->nrc);
 }
 static void diagnostic_fields(StatusPage *next,const LiveStatus *s){
+    snprintf(next->heading,sizeof next->heading,"SPORT DISPLAY   /   " SPORT_DISPLAY_VERSION "   /   %s",
+             s->transport ? s->transport : "--");
     status_field(next->detail+LINK_ROW,s->connection,s->reason);
     status_field(next->detail+NET_ROW,s->network,0);
     status_field(next->detail+MATCH_ROW,s->match,s->nrc);
@@ -99,6 +102,8 @@ static void update_diagnostics(int entering){
     next.held=prefs.held;
     if(entering)lv_obj_invalidate(prefs.panel);
     else{
+        if(strcmp(page.heading,next.heading))
+            redraw_menu(DIAG_LEFT,24,380,42);
         for(int i=0;i<DETAIL_ROWS;i++)
             if(memcmp(page.detail+i,next.detail+i,sizeof(StatusField)))
                 redraw_menu(218,diagnostic_left_y(i)-16,302,32);
@@ -110,7 +115,7 @@ static void update_diagnostics(int entering){
         if(strcmp(page.speed_event,next.speed_event))redraw_menu(810,diagnostic_right_y(5)-16,180,32);
         if(strcmp(page.range_event,next.range_event))redraw_menu(810,diagnostic_right_y(6)-16,180,32);
         if(page.held!=next.held){
-            redraw_menu(320,24,196,42);
+            redraw_menu(424,24,92,42);
             redraw_menu(230,408,295,54);
         }
     }
@@ -123,8 +128,8 @@ static void draw_diagnostics(lv_draw_ctx_t *ctx){
     const lv_font_t *body=&lv_font_montserrat_20,*small=&lv_font_montserrat_14;
     pref_rectangle(ctx,DIAG_SPLIT,32,1,416,0,PREF_LINE);
     if(ctx->clip_area->x1<DIAG_SPLIT){
-        pref_caption(ctx,DIAG_LEFT,43,270,"SPORT DISPLAY   /   " SPORT_DISPLAY_VERSION,small,2,LV_TEXT_ALIGN_LEFT,PREF_SECONDARY);
-        if(page.held)pref_caption(ctx,320,43,188,"HELD",small,2,LV_TEXT_ALIGN_RIGHT,PREF_HIGHLIGHT);
+        pref_caption(ctx,DIAG_LEFT,43,380,page.heading,small,2,LV_TEXT_ALIGN_LEFT,PREF_SECONDARY);
+        if(page.held)pref_caption(ctx,424,43,84,"HELD",small,2,LV_TEXT_ALIGN_RIGHT,PREF_HIGHLIGHT);
         pref_caption(ctx,DIAG_LEFT-2,91,460,"Diagnostics",&lv_font_montserrat_48,-1,LV_TEXT_ALIGN_LEFT,PREF_PRIMARY);
         pref_rectangle(ctx,DIAG_LEFT,263,464,1,0,PREF_LINE);
         for(int i=0;i<DETAIL_ROWS;i++){

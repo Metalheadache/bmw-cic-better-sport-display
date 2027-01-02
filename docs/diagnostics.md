@@ -6,7 +6,9 @@ On Race and M Track, **NO DATA** means RPM, oil and coolant are all unavailable.
 
 ### Start with a photo
 
-In Sport Display 0.3.1, **tilt up** to open Settings, then **tilt right** from any row to open Diagnostics. With the car parked and the engine idling, allow 60 seconds for identification and retries. Press the controller to hold the screen and photograph it. Press again to resume. **BACK** or a left tilt returns to the same setting with your edits intact.
+In Sport Display 0.3.2, **tilt up** to open Settings, then **tilt right** from any row to open Diagnostics. With the car parked and the engine idling, allow 60 seconds for identification and retries. Press the controller to hold the screen and photograph it. Press again to resume. **BACK** or a left tilt returns to the same setting with your edits intact.
+
+The header shows the active route. **MOIP** uses stock CFW. **MTP03 TRY** means the app has requested the alternate route. The last stock error remains visible during this step. **MTP03** appears once an engine reading arrives. On a lost connection, look for **LOST** and the last known profile. If the error repeats, check that **Settings → Sport Link** shows **Sport Link running** and close other diagnostic clients before retrying.
 
 The page works with logging off. It shows the app version, connection, engine identification and seven channel states. It displays no VIN or serial number. Holding the page leaves polling running. Please include the CFW version separately if known.
 
@@ -47,7 +49,7 @@ Include the redacted portion of `CFWLOGS/sport-display/plugin.log` from opening 
 1. Confirm the update in the [USB instructions](../README.md#usb-installation), then enable **Settings → CFW → Logging** before opening **Vehicle Information → Sport Display**.
 2. With the car parked and the engine idling, leave Sport open for 60 seconds. Photograph the readings and press **BACK**.
 3. Use the full CFW installer USB with `copie_scr.sh` at the root. Add an empty file named `logs_only` inside `CFW/`, with no extension. Confirm the exact path is `CFW/logs_only` before inserting the stick. The app-only ZIP lacks the export script. [CFW log export guide](https://github.com/josemalm32/cic-plugin-framework/blob/v0.12.7/docs/user/install.md#logs)
-4. For missing readings, share the latest `Sport Display:` lines from `CFWLOGS/sport-display/plugin.log`, the photo, chassis and engine. On 0.12.7 include the relevant lines from `CFWLOGS/cfwdiagd/plugin.log` if present. For launch problems, include the excerpts listed [above](#black-screen-on-launch). Remove personal information, including the VIN and serial numbers. Restore your previous logging setting.
+4. For missing readings, share the latest `Sport Display:` lines from `CFWLOGS/sport-display/plugin.log`, the photo, chassis and engine. Include the relevant lines from `CFWLOGS/cfwdiagd/plugin.log` and `CFWLOGS/sport-link/plugin.log` if present. For launch problems, include the excerpts listed [above](#black-screen-on-launch). Remove personal information, including the VIN and serial numbers. Restore your previous logging setting.
 
 | Log entry | Meaning |
 |---|---|
@@ -80,7 +82,11 @@ Race 和 M Track 显示 **NO DATA** 时，转速、机油温度和冷却液温�
 
 ### 先拍一张诊断页面
 
-在 Sport Display 0.3.1 中，**向上推旋钮**打开设置，再从任意一行**向右推旋钮**打开 Diagnostics。停车怠速，等待 60 秒，让车机完成识别和重试。按下旋钮定格画面后拍照，再按一次恢复刷新。按 **BACK** 或向左推旋钮可返回之前的设置项，未保存的修改会保留。
+尝试过 MTP03 的车辆可同时提供 `CFWLOGS/sport-link/plugin.log` 中的相关日志。
+
+在 Sport Display 0.3.2 中，**向上推旋钮**打开设置，再从任意一行**向右推旋钮**打开 Diagnostics。停车怠速，等待 60 秒，让车机完成识别和重试。按下旋钮定格画面后拍照，再按一次恢复刷新。按 **BACK** 或向左推旋钮可返回之前的设置项，未保存的修改会保留。
+
+标题栏会显示当前通道。**MOIP** 表示使用原版 CFW。**MTP03 TRY** 表示正在尝试备用通道，此时仍显示上一次的连接错误。收到发动机读数后会显示 **MTP03**。若连接中断，页面可显示 **LOST** 和上一次匹配的配置。若错误反复出现，请确认 **设置 → Sport Link** 中显示 **Sport Link running**，退出其他诊断应用后再试。
 
 无需开启日志。页面显示应用版本、连接状态、发动机电脑识别结果和七项读数状态，不显示车架号或序列号。定格期间后台仍会读取数据。如知道 CFW 版本，请一并告知。
 

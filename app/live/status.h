@@ -33,6 +33,8 @@ typedef struct {
     /* Time since last diagnostic completion, UINT32_MAX until one arrives. */
     uint32_t age_ms;
     unsigned active, busy;
+    /* Transport currently selected or being tried. NULL before selection. */
+    const char *transport;
 } LiveStatus;
 
 void live_status(LiveStatus *out);

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from package import verified_version, WORKER
+from package import plugin_files, verified_version, WORKER
 from usb import REV, copy_app
 from build import APP, DIST, ID, PREFIX, ROOT, STOCK, check_version, digest, files, require
 
@@ -92,7 +92,7 @@ def main(repo, stock, archive):
     manifest.read_string(probe[FOLDER + "plugin.ini"].decode())
     version = manifest["plugin"]["version"]
     check_version(version)
-    app = files(DIST / f"Sport-Display-{version}-app.zip")
+    app = plugin_files(files(DIST / f"Sport-Display-{version}-app.zip"), ID)
     require(verified_version(app) == version, "Sport Display and probe versions differ")
     require(app[PREFIX + "plugin.ini"] == (APP / "plugin.ini").read_bytes(), "Stale display ZIP")
 

@@ -13,7 +13,17 @@
 
 static CicFwDiagClient client;
 static uint32_t start_time;
+#ifdef SPORT_LINK_TEST
+#include <fcntl.h>
+#include <errno.h>
+#include <sys/stat.h>
+#define CF_APP_DATA_ROOT "."
+#define CF_APP_USB_ROOTS "./usb"
+static const char *app_id="sport-display", *app_dir=".";
+#include "stock-files.inc"
+#else
 uint32_t cfw_time_ms(void) { return cicfw_clock_ms()-start_time; }
+#endif
 void cfw_log(const char *fmt,...) { (void)fmt; }
 #include "stock-worker.inc"
 static CicFwDiagClient *car(void) { assert(in_job()); return &client; }
@@ -33,6 +43,15 @@ static void sample(unsigned now) {
         if (v.valid) printf(",%.3f",v.value);
         else putchar(',');
     }
+#ifdef SPORT_LINK_TEST
+    printf(",%s,%s,%s,%s,%u",status.transport,status.connection,status.network,status.match,status.reason);
+    const Signal extra[]={BOOST,IAT,PEAK_BOOST};
+    for (unsigned i=0;i<sizeof extra/sizeof *extra;++i) {
+        Sample v=s.item[extra[i]];
+        if(v.valid) printf(",%.3f",v.value);
+        else putchar(',');
+    }
+#endif
     putchar('\n');
 }
 
@@ -45,9 +64,17 @@ int main(int argc,char **argv) {
     unsigned duration=atoi(argv[2]),next=0,hmi_due=0;
     start_time=cicfw_clock_ms();
     live_visible(1);
-    puts("ms,profile,rpm,coolant,oil,volts,fuel,speed,range");
+#ifdef SPORT_LINK_TEST
+    int reset=0;
+    live_turbo(getenv("TURBO_DRIVE")!=NULL);
+#endif
+    puts("ms,profile,rpm,coolant,oil,volts,fuel,speed,range"
+#ifdef SPORT_LINK_TEST
+         ",route,connection,network,match,reason,boost,iat,peak"
+#endif
+    );
     for (;;) {
-        unsigned now=cfw_time_ms();
+        unsigned now=cicfw_clock_ms()-start_time;
         if (now>=duration) break;
         if (now<next) {
             usleep((next-now)*1000);
@@ -62,6 +89,12 @@ int main(int argc,char **argv) {
             live_data(236,range,8);
             hmi_due+=250;
         }
+#ifdef SPORT_LINK_TEST
+        if(getenv("TURBO_DRIVE") && !reset && now>9000) {
+            live_reset_peak();
+            reset=1;
+        }
+#endif
         sample(now);
         live_poll();
     }

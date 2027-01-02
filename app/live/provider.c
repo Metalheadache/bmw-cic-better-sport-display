@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "engine.h"
+#include "link.h"
 
 static const Signal gauges[] = {RPM, CLT, OIL, VOLT, FUEL, SPEED};
 enum { BASE = sizeof gauges / sizeof gauges[0], ENGINE = 3, ROAD = BASE-1,
@@ -44,6 +45,10 @@ typedef struct {
     RoadMode road_mode;
     uint32_t delay;
     Snapshot result;
+#ifdef SPORT_LINK_CLIENT
+    unsigned link_mode;
+    LinkFrame frame;
+#endif
     int clear, replace;
     Observation event;
 } Job;
@@ -731,7 +736,7 @@ static int shares_engine_job(const Session *s, unsigned i) {
     return 0;
 }
 
-static void collect(void *arg) {
+static void stock_collect(void *arg) {
     Job *j = arg;
     Session *s = &session;
     if (cfw_job_cancelled()) return;
@@ -798,6 +803,27 @@ static void collect(void *arg) {
     }
 }
 
+#ifdef SPORT_LINK_CLIENT
+#include "link_client.inc"
+#else
+#define collect stock_collect
+#endif
+#ifdef SPORT_LINK_HELPER
+unsigned link_profile(const char *name) {
+    for (unsigned i=0;name && i<sizeof engines/sizeof *engines;i++)
+        if (!strcmp(name,engines[i].name)) return i+1;
+    return 0;
+}
+void link_speed_mode(unsigned mode) {
+    RoadMode next=mode==1 ? ROAD_QUERY : mode==2 ? ROAD_PARKED : ROAD_INVALID;
+    if (next!=road_mode) {
+        road_mode=next;
+        ++road_epoch;
+        samples.item[SPEED]=(Sample){0};
+    }
+}
+#endif
+
 static void complete(void *arg) {
     Job *j = arg;
     busy = 0;
@@ -806,6 +832,13 @@ static void complete(void *arg) {
     if (j->event.type==OBS_READ && j->event.info.read.signal==SPEED && j->road_epoch!=road_epoch)
         j->event.info.read.signal=SIGNALS;
     status_complete(&j->event,now,j->clear);
+#ifdef SPORT_LINK_CLIENT
+    if (j->link_mode) {
+        link_complete(j,now);
+        resume_at=now+j->delay;
+        return;
+    }
+#endif
     for (unsigned i=0; i<BASE; ++i) {
         Signal id = gauges[i];
         if (i==ROAD) {
@@ -821,6 +854,9 @@ static void complete(void *arg) {
 
 void live_visible(int on) {
     visible = on;
+#ifdef SPORT_LINK_CLIENT
+    displayed=0;
+#endif
     status_reset();
     road_mode = ROAD_INVALID;
     hmi_seen = 0;
@@ -879,6 +915,7 @@ void live_poll(void) {
     if (visible && !busy && reached(now,resume_at)) {
         /* Some CIC builds send an event only once. Let the N47 fallback
            take over after expiry. A newer HMI event supersedes the job. */
+#ifndef SPORT_LINK_HELPER
         if ((road_mode==ROAD_LEGACY || road_mode==ROAD_PARKED) &&
             now-samples.item[SPEED].timestamp > (road_mode==ROAD_PARKED ? 1500u : 750u)) {
             road_mode=ROAD_INVALID;
@@ -888,6 +925,7 @@ void live_poll(void) {
             road_mode=ROAD_QUERY;
             ++road_epoch;
         }
+#endif
         job = (Job){.generation=generation,.road_epoch=road_epoch,.road_mode=road_mode,
                     .turbo=turbo,.turbo_epoch=turbo_epoch,.peak_epoch=peak_epoch,
                     .have_baro=fresh_baro(now)};
@@ -899,6 +937,12 @@ void live_poll(void) {
 void live_snapshot(Snapshot *out) {
     uint32_t now = cfw_time_ms();
     poll_snapshot((Provider){NULL,snapshot},now,out);
+#ifdef SPORT_LINK_CLIENT
+    if (displayed==LINK_READ && now-shown.stamp>LINK_FRESH) {
+        for(unsigned i=0;i<SIGNALS;i++) if(i!=RANGE && (i!=SPEED ||
+            road_mode==ROAD_INVALID || road_mode==ROAD_QUERY)) out->item[i]=(Sample){0};
+    }
+#endif
     /* A newer atmospheric sample must not revive an expired pressure pair. */
     if (now-boost_reference>BARO_TTL_MS) out->item[BOOST]=(Sample){0};
     /* Preserve the full 1 Hz event interval without extending ECU samples. */
@@ -911,4 +955,8 @@ void live_status(LiveStatus *out) {
     Snapshot fresh;
     live_snapshot(&fresh);
     status_snapshot(out,&fresh,visible,busy && job.generation==generation);
+    out->transport=visible ? "MOIP" : "--";
+#ifdef SPORT_LINK_CLIENT
+    link_status(out,&fresh);
+#endif
 }
